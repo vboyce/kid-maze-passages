@@ -1,4 +1,4 @@
-(function(){var s=document.createElement('style');s.textContent="/*!*************************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/400-italic.css ***!\n  \\*************************************************************************************************************/\n/* open-sans-cyrillic-ext-400-italic*/\n\n/* open-sans-cyrillic-400-italic*/\n\n/* open-sans-greek-ext-400-italic*/\n\n/* open-sans-greek-400-italic*/\n\n/* open-sans-hebrew-400-italic*/\n\n/* open-sans-vietnamese-400-italic*/\n\n/* open-sans-latin-ext-400-italic*/\n\n/* open-sans-latin-400-italic*/\n\n\n/*!*************************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/700-italic.css ***!\n  \\*************************************************************************************************************/\n/* open-sans-cyrillic-ext-700-italic*/\n\n/* open-sans-cyrillic-700-italic*/\n\n/* open-sans-greek-ext-700-italic*/\n\n/* open-sans-greek-700-italic*/\n\n/* open-sans-hebrew-700-italic*/\n\n/* open-sans-vietnamese-700-italic*/\n\n/* open-sans-latin-ext-700-italic*/\n\n/* open-sans-latin-700-italic*/\n\n\n/*!******************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/400.css ***!\n  \\******************************************************************************************************/\n/* open-sans-cyrillic-ext-400-normal*/\n\n/* open-sans-cyrillic-400-normal*/\n\n/* open-sans-greek-ext-400-normal*/\n\n/* open-sans-greek-400-normal*/\n\n/* open-sans-hebrew-400-normal*/\n\n/* open-sans-vietnamese-400-normal*/\n\n/* open-sans-latin-ext-400-normal*/\n\n/* open-sans-latin-400-normal*/\n\n\n/*!******************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/700.css ***!\n  \\******************************************************************************************************/\n/* open-sans-cyrillic-ext-700-normal*/\n\n/* open-sans-cyrillic-700-normal*/\n\n/* open-sans-greek-ext-700-normal*/\n\n/* open-sans-greek-700-normal*/\n\n/* open-sans-hebrew-700-normal*/\n\n/* open-sans-vietnamese-700-normal*/\n\n/* open-sans-latin-ext-700-normal*/\n\n/* open-sans-latin-700-normal*/\n\n\n/*!*****************************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/sass-loader/dist/cjs.js!./src/index.scss ***!\n  \\*****************************************************************************************************************/\n/*\n * CSS for jsPsych experiments.\n *\n * This stylesheet provides minimal styling to make jsPsych\n * experiments look polished without any additional styles.\n */\n/* Container holding jsPsych content */\n.study-active .jspsych-display-element{\n  display: flex;\n  flex-direction: column;\n  overflow-y: auto;\n}\n\n.study-active .jspsych-display-element:focus{\n  outline: none;\n}\n\n.study-active .jspsych-content-wrapper{\n  display: flex;\n  margin: auto;\n  flex: 1 1 100%;\n  width: 100%;\n}\n\n.study-active .jspsych-content{\n  max-width: 95%; /* this is mainly an IE 10-11 fix */\n  text-align: center;\n  margin: auto; /* this is for overflowing content */\n}\n\n.study-active .jspsych-top{\n  align-items: flex-start;\n}\n\n.study-active .jspsych-middle{\n  align-items: center;\n}\n\n/* fonts and type */\n.study-active .jspsych-display-element{\n  font-family: \"Open Sans\", \"Arial\", sans-serif;\n  font-size: 18px;\n  line-height: 1.6em;\n}\n\n/* Form elements like input fields and buttons */\n.study-active .jspsych-display-element input[type=text]{\n  font-family: \"Open Sans\", \"Arial\", sans-serif;\n  font-size: 14px;\n}\n\n/* borrowing Bootstrap style for btn elements, but combining styles a bit */\n.study-active .jspsych-btn{\n  display: inline-block;\n  padding: 6px 12px;\n  margin: 0px;\n  font-size: 14px;\n  font-weight: 400;\n  font-family: \"Open Sans\", \"Arial\", sans-serif;\n  cursor: pointer;\n  line-height: 1.4;\n  text-align: center;\n  white-space: nowrap;\n  vertical-align: middle;\n  background-image: none;\n  border: 1px solid transparent;\n  border-radius: 4px;\n  color: #333;\n  background-color: #fff;\n  border-color: #ccc;\n}\n\n/* only apply the hover style on devices with a mouse/pointer that can hover - issue #977 */\n@media (hover: hover) {\n  .study-active .jspsych-btn:hover{\n    background-color: #ddd;\n    border-color: #aaa;\n  }\n}\n.study-active .jspsych-btn:active{\n  background-color: #ddd;\n  border-color: #000000;\n}\n\n.study-active .jspsych-btn:disabled{\n  background-color: #eee;\n  color: #aaa;\n  border-color: #ccc;\n  cursor: not-allowed;\n}\n\n/* custom style for input[type=\"range] (slider) to improve alignment between positions and labels */\n.study-active .jspsych-slider{\n  appearance: none;\n  -webkit-appearance: none;\n  -moz-appearance: none;\n  width: 100%;\n  background: transparent;\n}\n\n.study-active .jspsych-slider:focus{\n  outline: none;\n}\n\n/* track */\n.study-active .jspsych-slider::-webkit-slider-runnable-track{\n  appearance: none;\n  -webkit-appearance: none;\n  width: 100%;\n  height: 8px;\n  cursor: pointer;\n  background: #eee;\n  box-shadow: 0px 0px 0px #000000, 0px 0px 0px #0d0d0d;\n  border-radius: 2px;\n  border: 1px solid #aaa;\n}\n\n.study-active .jspsych-slider::-moz-range-track{\n  appearance: none;\n  width: 100%;\n  height: 8px;\n  cursor: pointer;\n  background: #eee;\n  box-shadow: 0px 0px 0px #000000, 0px 0px 0px #0d0d0d;\n  border-radius: 2px;\n  border: 1px solid #aaa;\n}\n\n.study-active .jspsych-slider::-ms-track{\n  appearance: none;\n  width: 99%;\n  height: 14px;\n  cursor: pointer;\n  background: #eee;\n  box-shadow: 0px 0px 0px #000000, 0px 0px 0px #0d0d0d;\n  border-radius: 2px;\n  border: 1px solid #aaa;\n}\n\n/* thumb */\n.study-active .jspsych-slider::-webkit-slider-thumb{\n  border: 1px solid #666;\n  height: 24px;\n  width: 15px;\n  border-radius: 5px;\n  background: #ffffff;\n  cursor: pointer;\n  -webkit-appearance: none;\n  margin-top: -9px;\n}\n\n.study-active .jspsych-slider::-moz-range-thumb{\n  border: 1px solid #666;\n  height: 24px;\n  width: 15px;\n  border-radius: 5px;\n  background: #ffffff;\n  cursor: pointer;\n}\n\n.study-active .jspsych-slider::-ms-thumb{\n  border: 1px solid #666;\n  height: 20px;\n  width: 15px;\n  border-radius: 5px;\n  background: #ffffff;\n  cursor: pointer;\n  margin-top: -2px;\n}\n\n/* jsPsych progress bar */\n.study-active #jspsych-progressbar-container{\n  color: #555;\n  border-bottom: 1px solid #dedede;\n  background-color: #f9f9f9;\n  margin-bottom: 1em;\n  text-align: center;\n  padding: 8px 0px;\n  width: 100%;\n  line-height: 1em;\n}\n\n.study-active #jspsych-progressbar-container span{\n  font-size: 14px;\n  padding-right: 14px;\n}\n\n.study-active #jspsych-progressbar-outer{\n  background-color: #eee;\n  width: 50%;\n  margin: auto;\n  height: 14px;\n  display: inline-block;\n  vertical-align: middle;\n  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);\n}\n\n.study-active #jspsych-progressbar-inner{\n  background-color: #aaa;\n  width: 0%;\n  height: 100%;\n}\n\n/* Control appearance of jsPsych.data.displayData() */\n.study-active #jspsych-data-display{\n  text-align: left;\n}\n\n.study-active #progress-bar{position:fixed;top:0;left:0;right:0;z-index:100;display:flex;align-items:stretch;justify-content:center;gap:4px;background:#fff;border-bottom:2px solid #e5e7eb;padding:8px 24px 0;font-family:\"Open Sans\",\"Arial\",sans-serif}.study-active .progress-zone{flex:1;max-width:180px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:14px;font-weight:500;color:#9ca3af}.study-active .progress-zone::after{content:\"\";display:block;width:100%;height:4px;border-radius:2px 2px 0 0;background:#e5e7eb;margin-top:auto}.study-active .progress-zone.active{color:#1e40af;font-weight:700}.study-active .progress-zone.active::after{background:#3b82f6}.study-active .progress-zone.done{color:#15803d}.study-active .progress-zone.done::after{background:#4ade80}body.study-active{background:#eef4ff;margin:0}.study-active .jspsych-display-element{background:#eef4ff;align-items:center;min-height:100vh;padding-top:60px;box-sizing:border-box}.study-active .jspsych-content-wrapper{display:block;flex:0 0 auto;background:linear-gradient(135deg, #f97316, #facc15, #4ade80, #38bdf8, #a78bfa);border-radius:22px;padding:6px;margin:32px auto;max-width:1160px;width:calc(100% - 48px)}.study-active .jspsych-content{background:#fff;border-radius:17px;padding:48px;box-sizing:border-box;text-align:center;max-width:100%;margin:0}.study-active .jspsych-btn{background-color:#3b82f6;color:#fff;border:none;border-radius:10px;padding:12px 36px;font-size:18px;font-weight:600;cursor:pointer;margin-top:16px;transition:background-color .15s}.study-active .jspsych-btn:hover{background-color:#2563eb;border-color:rgba(0,0,0,0)}.study-active .jspsych-btn:active{background-color:#1d4ed8;border-color:rgba(0,0,0,0)}.study-active .jspsych-btn:disabled{background-color:#93c5fd;cursor:not-allowed}.study-active h2{color:#1e40af}.study-active .instruction-slide p{font-size:22px}.study-active #status{font-size:24px;min-height:64px;padding-bottom:12px}.study-active #feedback{font-size:26px;min-height:140px}.study-active .feedback-error{color:#dc2626;font-weight:bold}.study-active .feedback-redo{color:#d97706;font-weight:bold}.study-active .img-credit{font-size:.7em;color:#888;margin-top:6px;min-height:1.4em}.study-active .study-control-btn{background-color:#e5e7eb;color:#374151;border:none;border-radius:8px;padding:8px 18px;font-size:15px;font-weight:600;cursor:pointer;transition:background-color .15s}.study-active .study-control-btn:hover{background-color:#d1d5db}.study-active #pause-btn{margin-left:auto;margin-right:8px;align-self:center}.study-active #stop-btn{align-self:center}.study-active .study-overlay{position:fixed;inset:0;z-index:9999;background:rgba(255,255,255,.97);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-family:\"Open Sans\",\"Arial\",sans-serif;text-align:center;padding:32px}.study-active .study-overlay h2{color:#1e40af;margin:0}.study-active .study-overlay p{font-size:18px;margin:0}.study-active .study-control-btn--stop{background-color:#fca5a5;color:#7f1d1d}.study-active .study-control-btn--stop:hover{background-color:#f87171}\n";document.head.appendChild(s);})();
+(function(){var s=document.createElement('style');s.textContent="/*!*************************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/400-italic.css ***!\n  \\*************************************************************************************************************/\n/* open-sans-cyrillic-ext-400-italic*/\n\n/* open-sans-cyrillic-400-italic*/\n\n/* open-sans-greek-ext-400-italic*/\n\n/* open-sans-greek-400-italic*/\n\n/* open-sans-hebrew-400-italic*/\n\n/* open-sans-vietnamese-400-italic*/\n\n/* open-sans-latin-ext-400-italic*/\n\n/* open-sans-latin-400-italic*/\n\n\n/*!*************************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/700-italic.css ***!\n  \\*************************************************************************************************************/\n/* open-sans-cyrillic-ext-700-italic*/\n\n/* open-sans-cyrillic-700-italic*/\n\n/* open-sans-greek-ext-700-italic*/\n\n/* open-sans-greek-700-italic*/\n\n/* open-sans-hebrew-700-italic*/\n\n/* open-sans-vietnamese-700-italic*/\n\n/* open-sans-latin-ext-700-italic*/\n\n/* open-sans-latin-700-italic*/\n\n\n/*!******************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/400.css ***!\n  \\******************************************************************************************************/\n/* open-sans-cyrillic-ext-400-normal*/\n\n/* open-sans-cyrillic-400-normal*/\n\n/* open-sans-greek-ext-400-normal*/\n\n/* open-sans-greek-400-normal*/\n\n/* open-sans-hebrew-400-normal*/\n\n/* open-sans-vietnamese-400-normal*/\n\n/* open-sans-latin-ext-400-normal*/\n\n/* open-sans-latin-400-normal*/\n\n\n/*!******************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/@fontsource/open-sans/700.css ***!\n  \\******************************************************************************************************/\n/* open-sans-cyrillic-ext-700-normal*/\n\n/* open-sans-cyrillic-700-normal*/\n\n/* open-sans-greek-ext-700-normal*/\n\n/* open-sans-greek-700-normal*/\n\n/* open-sans-hebrew-700-normal*/\n\n/* open-sans-vietnamese-700-normal*/\n\n/* open-sans-latin-ext-700-normal*/\n\n/* open-sans-latin-700-normal*/\n\n\n/*!*****************************************************************************************************************!*\\\n  !*** css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/sass-loader/dist/cjs.js!./src/index.scss ***!\n  \\*****************************************************************************************************************/\n/*\n * CSS for jsPsych experiments.\n *\n * This stylesheet provides minimal styling to make jsPsych\n * experiments look polished without any additional styles.\n */\n/* Container holding jsPsych content */\n.study-active .jspsych-display-element{\n  display: flex;\n  flex-direction: column;\n  overflow-y: auto;\n}\n\n.study-active .jspsych-display-element:focus{\n  outline: none;\n}\n\n.study-active .jspsych-content-wrapper{\n  display: flex;\n  margin: auto;\n  flex: 1 1 100%;\n  width: 100%;\n}\n\n.study-active .jspsych-content{\n  max-width: 95%; /* this is mainly an IE 10-11 fix */\n  text-align: center;\n  margin: auto; /* this is for overflowing content */\n}\n\n.study-active .jspsych-top{\n  align-items: flex-start;\n}\n\n.study-active .jspsych-middle{\n  align-items: center;\n}\n\n/* fonts and type */\n.study-active .jspsych-display-element{\n  font-family: \"Open Sans\", \"Arial\", sans-serif;\n  font-size: 18px;\n  line-height: 1.6em;\n}\n\n/* Form elements like input fields and buttons */\n.study-active .jspsych-display-element input[type=text]{\n  font-family: \"Open Sans\", \"Arial\", sans-serif;\n  font-size: 14px;\n}\n\n/* borrowing Bootstrap style for btn elements, but combining styles a bit */\n.study-active .jspsych-btn{\n  display: inline-block;\n  padding: 6px 12px;\n  margin: 0px;\n  font-size: 14px;\n  font-weight: 400;\n  font-family: \"Open Sans\", \"Arial\", sans-serif;\n  cursor: pointer;\n  line-height: 1.4;\n  text-align: center;\n  white-space: nowrap;\n  vertical-align: middle;\n  background-image: none;\n  border: 1px solid transparent;\n  border-radius: 4px;\n  color: #333;\n  background-color: #fff;\n  border-color: #ccc;\n}\n\n/* only apply the hover style on devices with a mouse/pointer that can hover - issue #977 */\n@media (hover: hover) {\n  .study-active .jspsych-btn:hover{\n    background-color: #ddd;\n    border-color: #aaa;\n  }\n}\n.study-active .jspsych-btn:active{\n  background-color: #ddd;\n  border-color: #000000;\n}\n\n.study-active .jspsych-btn:disabled{\n  background-color: #eee;\n  color: #aaa;\n  border-color: #ccc;\n  cursor: not-allowed;\n}\n\n/* custom style for input[type=\"range] (slider) to improve alignment between positions and labels */\n.study-active .jspsych-slider{\n  appearance: none;\n  -webkit-appearance: none;\n  -moz-appearance: none;\n  width: 100%;\n  background: transparent;\n}\n\n.study-active .jspsych-slider:focus{\n  outline: none;\n}\n\n/* track */\n.study-active .jspsych-slider::-webkit-slider-runnable-track{\n  appearance: none;\n  -webkit-appearance: none;\n  width: 100%;\n  height: 8px;\n  cursor: pointer;\n  background: #eee;\n  box-shadow: 0px 0px 0px #000000, 0px 0px 0px #0d0d0d;\n  border-radius: 2px;\n  border: 1px solid #aaa;\n}\n\n.study-active .jspsych-slider::-moz-range-track{\n  appearance: none;\n  width: 100%;\n  height: 8px;\n  cursor: pointer;\n  background: #eee;\n  box-shadow: 0px 0px 0px #000000, 0px 0px 0px #0d0d0d;\n  border-radius: 2px;\n  border: 1px solid #aaa;\n}\n\n.study-active .jspsych-slider::-ms-track{\n  appearance: none;\n  width: 99%;\n  height: 14px;\n  cursor: pointer;\n  background: #eee;\n  box-shadow: 0px 0px 0px #000000, 0px 0px 0px #0d0d0d;\n  border-radius: 2px;\n  border: 1px solid #aaa;\n}\n\n/* thumb */\n.study-active .jspsych-slider::-webkit-slider-thumb{\n  border: 1px solid #666;\n  height: 24px;\n  width: 15px;\n  border-radius: 5px;\n  background: #ffffff;\n  cursor: pointer;\n  -webkit-appearance: none;\n  margin-top: -9px;\n}\n\n.study-active .jspsych-slider::-moz-range-thumb{\n  border: 1px solid #666;\n  height: 24px;\n  width: 15px;\n  border-radius: 5px;\n  background: #ffffff;\n  cursor: pointer;\n}\n\n.study-active .jspsych-slider::-ms-thumb{\n  border: 1px solid #666;\n  height: 20px;\n  width: 15px;\n  border-radius: 5px;\n  background: #ffffff;\n  cursor: pointer;\n  margin-top: -2px;\n}\n\n/* jsPsych progress bar */\n.study-active #jspsych-progressbar-container{\n  color: #555;\n  border-bottom: 1px solid #dedede;\n  background-color: #f9f9f9;\n  margin-bottom: 1em;\n  text-align: center;\n  padding: 8px 0px;\n  width: 100%;\n  line-height: 1em;\n}\n\n.study-active #jspsych-progressbar-container span{\n  font-size: 14px;\n  padding-right: 14px;\n}\n\n.study-active #jspsych-progressbar-outer{\n  background-color: #eee;\n  width: 50%;\n  margin: auto;\n  height: 14px;\n  display: inline-block;\n  vertical-align: middle;\n  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);\n}\n\n.study-active #jspsych-progressbar-inner{\n  background-color: #aaa;\n  width: 0%;\n  height: 100%;\n}\n\n/* Control appearance of jsPsych.data.displayData() */\n.study-active #jspsych-data-display{\n  text-align: left;\n}\n\n.study-active #progress-bar{position:fixed;top:0;left:0;right:0;z-index:100;display:flex;align-items:stretch;gap:4px;background:#fff;border-bottom:2px solid #e5e7eb;padding:8px 24px 0;font-family:\"Open Sans\",\"Arial\",sans-serif}.study-active .progress-zones{flex:1;min-width:0;display:flex;justify-content:center;gap:4px}.study-active .progress-zone{flex:1;max-width:180px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:16px;font-weight:700;color:#9ca3af}.study-active .progress-zone .progress-track{width:100%;height:4px;border-radius:2px 2px 0 0;background:#e5e7eb;margin-top:auto;overflow:hidden}.study-active .progress-zone .progress-fill{height:100%;width:0%;background:#e5e7eb;transition:width .2s ease}.study-active .progress-zone.active{color:#1e40af}.study-active .progress-zone.active .progress-fill{background:#3b82f6}.study-active .progress-zone.done{color:#15803d}.study-active .progress-zone.done .progress-fill{background:#4ade80}body.study-active{background:#eef4ff;margin:0}.study-active .jspsych-display-element{background:#eef4ff;align-items:center;min-height:100vh;padding-top:60px;box-sizing:border-box}.study-active .jspsych-content-wrapper{display:block;flex:0 0 auto;background:linear-gradient(135deg, #f97316, #facc15, #4ade80, #38bdf8, #a78bfa);border-radius:22px;padding:6px;margin:32px auto;max-width:1160px;width:calc(100% - 48px)}.study-active .jspsych-content{background:#fff;border-radius:17px;padding:48px;box-sizing:border-box;text-align:center;max-width:100%;margin:0}.study-active .jspsych-btn{background-color:#3b82f6;color:#fff;border:none;border-radius:10px;padding:12px 36px;font-size:18px;font-weight:600;cursor:pointer;margin-top:16px;transition:background-color .15s}.study-active .jspsych-btn:hover{background-color:#2563eb;border-color:rgba(0,0,0,0)}.study-active .jspsych-btn:active{background-color:#1d4ed8;border-color:rgba(0,0,0,0)}.study-active .jspsych-btn:disabled{background-color:#93c5fd;cursor:not-allowed}.study-active h2{color:#1e40af}.study-active .instruction-slide p{font-size:22px}.study-active #status{font-size:24px;min-height:64px;padding-bottom:12px}.study-active #feedback{font-size:26px;min-height:140px}.study-active .feedback-error{color:#dc2626;font-weight:bold}.study-active .feedback-redo{color:#1e40af;font-weight:bold}.study-active .img-credit{font-size:.7em;color:#888;margin-top:6px;min-height:1.4em}.study-active .study-control-btn{background-color:#e5e7eb;color:#374151;border:none;border-radius:8px;padding:8px 18px;font-size:15px;font-weight:600;cursor:pointer;transition:background-color .15s}.study-active .study-control-btn:hover{background-color:#d1d5db}.study-active #pause-btn{margin-left:auto;margin-right:8px;align-self:center}.study-active #stop-btn{align-self:center}.study-active .study-overlay{position:fixed;inset:0;z-index:9999;background:rgba(255,255,255,.97);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-family:\"Open Sans\",\"Arial\",sans-serif;text-align:center;padding:32px}.study-active .study-overlay h2{color:#1e40af;margin:0}.study-active .study-overlay p{font-size:18px;margin:0}.study-active .study-control-btn--stop{background-color:#fca5a5;color:#7f1d1d}.study-active .study-control-btn--stop:hover{background-color:#f87171}\n";document.head.appendChild(s);})();
 (() => {
   var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
     get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
@@ -3015,6 +3015,7 @@
   var passages = [
     {
       title: "T. rex's Tiny Arms",
+      topic: "dinosaurs",
       sentences: [
         { "num": 1, "sent": "Tyrannosaurus rex is one of the most famous dinosaurs ever.", "distractor": "--- pies vote meet mike idea touch clubs throttle feels.", "img": "trex_recon.jpg", "credit": "by Nobu Tamura (CC-BY-SA)" },
         { "num": 2, "sent": "For such a huge, powerful hunter, it had surprisingly tiny arms.", "distractor": "--- worth soon onto, symptoms replies, hour link bibliography josh wrote.", "img": null, "credit": null },
@@ -3045,6 +3046,7 @@
     },
     {
       title: "Whale Culture",
+      topic: "whales",
       sentences: [
         { "num": 1, "sent": "Humpback whales are known for their complex songs and exciting jumps out of the water.", "distractor": "--- worldly real choose felt winner replaced stayed guys candidate grail name own told choice.", "img": "humpback_sing.jpg", "credit": "" },
         { "num": 2, "sent": "They are also some of the most creative hunters in the ocean.", "distractor": "--- eye jack push fit gain doubt yesterday tribune trip gone assume.", "img": null, "credit": null },
@@ -3092,7 +3094,7 @@
       img: "cat.jpg",
       credit: "by Elisa (https://www.flickr.com/photos/37996605603@N01/, CC-BY-NC)",
       // TODO: finalize kid-friendly instruction text and word tips
-      instruction: `<h2>Let's try it together first!</h2><p>You'll see two words at a time. One belongs in the sentence \u2014 pick it!</p><p>Press <b>E</b> for the word on the left, <b>I</b> for the word on the right.</p><p>If you see "---" that's not a real word, so pick the other word!</p><img src="${IMAGE_BASE_URL}keyboard_hand.jpg" alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;display:block;margin:16px auto;">`,
+      instruction: `<h2>Let's try it together first!</h2><p>You'll see two words at a time. One belongs in the sentence \u2014 pick it!</p><p>Press <b>E</b> for the word on the left, <b>I</b> for the word on the right.</p><p>If you see "---" that's not a real word, so pick the other word!</p><img src="${IMAGE_BASE_URL}keyboard_hand.jpg" alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;object-fit:contain;display:block;margin:16px auto;">`,
       word_tips: [
         "The sentence starts with <b>The</b> \u2014 find it!",
         "Great! Now what makes sense after 'The' ... how about <b>cat</b>.",
@@ -3136,19 +3138,22 @@
       arr[i] = temp;
     }
   }
+  function capitalize(word) {
+    return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
+  }
 
   // experiment/src/instructions.js
   var IMAGE_BASE_URL2 = "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/";
-  var INSTRUCTIONS = `<h2>Let's read some stories!</h2><p>We have a fun way to read. You'll see <b>two words</b> on the screen at a time, but only one of them belongs in the sentence.</p><p>Your job is to pick the word that fits!</p><p>Press <b>E</b> for the word on the left, <b>I</b> for the word on the right.</p><img src="${IMAGE_BASE_URL2}keyboard_hand.jpg" alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;display:block;margin:16px auto;"><p><b>Parents:</b> Please help your child find the E, I, and spacebar keys if needed! You can help them get set up in the practice trials.</p>`;
-  var PRE_STORIES = `<h2>Great practice!</h2><p>Now it's time for the real stories. Remember:</p><p>Pick the word that fits the story.</p><p>Press <b>E</b> for the word on the left, <b>I</b> for the right.</p><img src="${IMAGE_BASE_URL2}keyboard_hand.jpg" alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;display:block;margin:16px auto;"><p>Try to go fast, but it's okay if you make a mistake \u2014 you can try again!</p><p><b>Parents:</b> Please let your child complete these stories on their own! If you need to pause, press the pause button in the top right.</p><p>Ready? Let's go!</p>`;
-  var BETWEEN_PASSAGES = `<h2>Great job!</h2><img src="${IMAGE_BASE_URL2}Owl_circling_its_head_repeatedly.gif" alt="A baby owl bobbing its head" style="width:60%;max-height:40vh;display:block;margin:16px auto;"><p>You finished the first story! Ready for the next one?</p>`;
+  var INSTRUCTIONS = `<h2>We have a fun way to read!</h2><p> You'll see <b>two words</b> on the screen at a time, but only one of them belongs in the sentence.</p><p>Your job is to pick the word that fits! Press <b>E</b> for the word on the left, <b>I</b> for the word on the right.</p><img src="${IMAGE_BASE_URL2}keyboard_hand.jpg" alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;object-fit:contain;display:block;margin:16px auto;"><p>If you pick the wrong word, you'll see <b class='feedback-error'>"Oops! Wait a moment..."</b>. That's okay, just wait until you see <b class='feedback-redo'>"Try again!"</b> to pick the correct word.</p><p><b>Parents:</b> Please help your child find the E, I, and spacebar keys if needed! You can help them get set up in these warm-up sentences.</p>`;
+  var preStoriesHtml = (topic1, topic2) => `<h2>Well done!</h2><p>Now you're going to read about two topics: <b>${topic1}</b> and <b>${topic2}</b>.</p><p>Remember: pick the word that fits the sentence.</p><p>Press <b>E</b> for the word on the left, <b>I</b> for the right.</p><img src="${IMAGE_BASE_URL2}keyboard_hand.jpg" alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;object-fit:contain;display:block;margin:16px auto;"><p>Try to go fast, but it's okay if you make a mistake \u2014 you can try again!</p><p><b>Parents:</b> Please let your child respond on their own! If you need to pause, press the pause button in the top right.</p><p>Ready to read about <b>${topic1}</b>? Let's go!</p>`;
+  var betweenPassagesHtml = (topic) => `<h2>Great job!</h2><img src="${IMAGE_BASE_URL2}Owl_circling_its_head_repeatedly.gif" alt="A baby owl bobbing its head" style="width:60%;max-height:40vh;object-fit:contain;display:block;margin:16px auto;"><p>Take a short stretch break, and then we have one more topic for you to read about!</p><p>When you're ready, click <b>Start reading!</b> to read about <b>${topic}</b>!</p>`;
   var INSTRUCTION_IMAGES = [
     "keyboard_hand.jpg",
     "Owl_circling_its_head_repeatedly.gif"
   ].map((f) => IMAGE_BASE_URL2 + f);
-  var ERROR_MESSAGE = "<p class='feedback-error'>Oops! That's not it!</p>";
+  var ERROR_MESSAGE = "<p class='feedback-error'>Oops! Wait a moment...</p>";
   var REDO_MESSAGE = "<p class='feedback-redo'>Try again!</p>";
-  var REDO_MESSAGE_PRACTICE = "<p>Try choosing the other word!</p>";
+  var REDO_MESSAGE_PRACTICE = "<p class='feedback-redo'>Try again! Try choosing the other word!</p>";
 
   // experiment/src/maze_helper.js
   function createGroups(text, re) {
@@ -3461,7 +3466,7 @@
       const handleMistake = () => {
         const div = display_element.querySelector("#feedback");
         div.innerHTML = currentRedoMsg;
-        installResponse();
+        this.jsPsych.pluginAPI.setTimeout(installResponse, 150);
       };
       const afterResponse = (info5) => {
         function mapKey(letter) {
@@ -3709,13 +3714,14 @@
   function imageTrial(img, credit, aboveText = null) {
     return {
       type: HtmlKeyboardResponsePlugin,
-      stimulus: (aboveText ? `<h2>${aboveText}</h2>` : "") + `<img src="${IMAGE_BASE_URL3}${img}" alt="" style="width:75%;max-height:55vh;display:block;margin:0 auto;"><p class="img-credit">${credit ?? ""}</p><p class="continue-hint">Press spacebar to continue</p>`,
+      stimulus: (aboveText ? `<h2>${aboveText}</h2>` : "") + `<img src="${IMAGE_BASE_URL3}${img}" alt="" style="width:75%;max-height:55vh;object-fit:contain;display:block;margin:0 auto;"><p class="img-credit">${credit ?? ""}</p><p class="continue-hint">Press spacebar to continue</p>`,
       choices: [" "]
     };
   }
-  function buildPassageTimeline(passage, passageIndex, numPassages) {
+  function buildPassageTimeline(passage, passageIndex, numPassages, onProgress) {
     const items = [];
     const passageNum = passageIndex + 1;
+    const totalSentences = passage.sentences.length;
     for (let s = 0; s < passage.sentences.length; s++) {
       const sent = passage.sentences[s];
       items.push({
@@ -3726,7 +3732,10 @@
         error_message: ERROR_MESSAGE,
         redo_message: REDO_MESSAGE,
         show_key_labels: true,
-        data: { passage: passageNum, sentence: sent.num }
+        data: { passage: passageNum, sentence: sent.num },
+        on_finish: () => {
+          if (onProgress) onProgress(passageNum, sent.num, totalSentences);
+        }
       });
       if (sent.img != null) {
         items.push(imageTrial(sent.img, sent.credit));
@@ -4009,10 +4018,10 @@
   };
 
   // experiment/src/survey.js
-  function buildDebriefTrial() {
+  function buildThanksTrial() {
     return {
       type: HtmlButtonResponsePlugin,
-      stimulus: `<h2>Thanks for reading!</h2><img src="https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/115176-703930484_tiny-ezgif.com-video-to-gif-converter.gif" alt="Penguins celebrating" style="width:40%;max-height:25vh;display:block;margin:8px auto;">`,
+      stimulus: `<h2>Thanks for reading!</h2><img src="https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/115176-703930484_tiny-ezgif.com-video-to-gif-converter.gif" alt="Penguins celebrating" style="width:40%;max-height:25vh;object-fit:contain;display:block;margin:8px auto;">`,
       choices: ["Continue"],
       button_html: ['<button class="jspsych-btn">%choice%</button>']
     };
@@ -4028,7 +4037,7 @@
           required: false
         },
         {
-          prompt: "How was the length of the study? Would you prefer one longer story or more shorter stories?",
+          prompt: "How was the length of the study? Would you prefer one longer topic or more shorter topics?",
           rows: 3,
           required: false
         },
@@ -4051,20 +4060,12 @@
       data: { survey: "exit" }
     };
   }
-  function buildFinalPage() {
-    return {
-      type: HtmlButtonResponsePlugin,
-      stimulus: `<h2>You're all done!</h2><img src="https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/330px-Wikipedia20_animated_Confetti.gif" alt="Confetti celebration" style="width:30%;max-height:20vh;display:block;margin:16px auto;"><p>Thank you for participating in this study!</p><p>This study is about when words are harder or easier to read, and how that might change as kids grow up. Adults take longer to read words like porcupine compared to words like dog, because dog is a more common word. Adults also take longer to read words that don't fit the context -- like barked in 'The cat barked' compared to barked in 'The dog barked'.</p><p>In this study, we're exploring whether kids show the same patterns, so we can learn more about how language and reading skills develop over time!</p><p>If you have any questions, your parent can contact us via the Children Helping Science website.</p>`,
-      choices: ["Done!"],
-      button_html: ['<button class="jspsych-btn">%choice%</button>']
-    };
-  }
   function buildParentDebrief() {
-    const body = "<h2>Thanks for participating in our study!</h2><p><b>Purpose: </b> This study was about when words are harder or easier to read, and how that might change as kids grow up. Adults take longer to read words that are less common (like porcupine) or that don't fit the context (like barked in 'The cat barked'). These patterns suggest that adults are building expectations about what the next word is as they read. We want to know if children are doing the same thing, and how this might change as they get older. so we're measuring how children's reading times vary based on how common or predictable words are. This is an early study using this task, and the results will also help us design studies for a wider range of ages. </p><p><b>What happened in the study: </b>In this study, your child read some sentences in a way where they saw two words at a time and picked which one continues the sentence. We use this because it slows down reading so we can carefully measure how long your child spent on each word. </p><p><b><i>This wasn't a test!</i></b> Sometimes sentences are harder and sometimes they are easier. We want to know when it was faster and easier to choose the right word and when it was harder. We're interested in when it takes children longer to find the right word because it helps us understand how their language and reading skills are developing, and how children's reading might be different than adults'. </p><p> To learn more about what happens moment by moment as adults (and children) read, see  <a href='https://blog.donders.ru.nl/word-forecasts-how-your-brain-reads-into-the-future/?lang=en'>this blogpost from Donders University</a>.<p><b>Compensation: </b>We'll email you a $5 US Amazon gift card within one week to thank you for your time. To be eligible for compensation, (1) your child must be in the age range for this study, (2) you need to submit a valid consent video, and (3) your child must be visible in the consent recording. Each child is eligible for compensation only once.</p><p>If you have questions, you can contact us via the Children Helping Science website.</p>";
+    const body = "<h2>Thanks for participating in our study!</h2><p><b>Purpose: </b> This study was about when words are harder or easier to read, and how that might change as kids grow up. Adults take longer to read words that are less common (like porcupine) or that don't fit the context (like barked in 'The cat barked'). These patterns suggest that adults are building expectations about what the next word is as they read. We want to know if children are doing the same thing, and how this might change as they get older, so we're measuring how children's reading times vary based on how common or predictable words are. This is an early study using this task, and the results will also help us design studies for a wider range of ages. </p><p><b>What happened in the study: </b>In this study, your child read some sentences in a way where they saw two words at a time and picked which one continues the sentence. We use this because it slows down reading so we can carefully measure how long your child spent on each word. </p><p><b><i>This wasn't a test!</i></b> Sometimes sentences are harder and sometimes they are easier. We want to know when it was faster and easier to choose the right word and when it was harder. We're interested in when it takes children longer to find the right word because it helps us understand how their language and reading skills are developing, and how children's reading might be different than adults'. </p><p> To learn more about what happens moment by moment as adults (and children) read, see  <a href='https://blog.donders.ru.nl/word-forecasts-how-your-brain-reads-into-the-future/?lang=en'>this blogpost from Donders University</a>.<p><b>Compensation: </b>We'll email you a $5 US Amazon gift card within one week to thank you for your time. To be eligible for compensation, (1) your child must be in the age range for this study, (2) you need to submit a valid consent video, and (3) your child must be visible in the consent recording. Each child is eligible for compensation only once.</p><p>If you have questions, you can contact us via the Children Helping Science website.</p>";
     return {
       type: HtmlButtonResponsePlugin,
       stimulus: `<div style="max-width:620px;margin:0 auto;padding:0 24px;font-size:1.05em;line-height:1.7;text-align:left">${body}</div>`,
-      choices: ["Continue"],
+      choices: ["Finish"],
       button_html: ['<button style="padding:12px 36px;font-size:1.1em;border-radius:8px;background:#4a7fcb;color:white;border:none;cursor:pointer;margin-top:8px">%choice%</button>']
     };
   }
@@ -4104,7 +4105,7 @@
       }
     };
   }
-  function createStopButton(jsPsych, container = document.body) {
+  function createStopButton(jsPsych, container = document.body, stopFlag) {
     const btn = document.createElement("button");
     btn.id = "stop-btn";
     btn.className = "study-control-btn";
@@ -4120,7 +4121,10 @@
       });
       overlay.querySelector("#stop-confirm").addEventListener("click", () => {
         overlay.remove();
-        jsPsych.endExperiment();
+        stopFlag.stopped = true;
+        jsPsych.pluginAPI.cancelAllKeyboardResponses();
+        jsPsych.pluginAPI.clearAllTimeouts();
+        jsPsych.finishTrial();
       });
     });
     return {
@@ -4131,6 +4135,12 @@
         btn.style.display = "";
       }
     };
+  }
+  function applyStopGuard(trials, stopFlag) {
+    return trials.map((trial) => ({
+      timeline: [trial],
+      conditional_function: () => !stopFlag.stopped
+    }));
   }
 
   // experiment/src/consent.js
@@ -4234,38 +4244,82 @@
     ];
   }
 
-  // experiment/src/experiment_chs.js
-  [...CONSENT_IMAGES, ...PRACTICE_IMAGES, ...PASSAGE_IMAGES].forEach((src) => {
-    new Image().src = src;
-  });
+  // experiment/src/progress.js
   var SECTIONS = ["learn-how", "story-1", "story-2", "wrap-up"];
-  function createProgressBar() {
-    const labels = {
-      "learn-how": "Learn how",
-      "story-1": "Story 1",
-      "story-2": "Story 2",
-      "wrap-up": "Wrap-up"
-    };
+  var LABELS = {
+    "learn-how": "Learn how",
+    "story-1": "Story 1",
+    "story-2": "Story 2",
+    "wrap-up": "Wrap-up"
+  };
+  function createProgressBar(container = document.body) {
     const nav = document.createElement("nav");
     nav.id = "progress-bar";
+    const zones = document.createElement("div");
+    zones.className = "progress-zones";
     SECTIONS.forEach((key) => {
       const zone = document.createElement("div");
       zone.className = "progress-zone";
       zone.dataset.section = key;
-      zone.textContent = labels[key];
-      nav.appendChild(zone);
+      const label = document.createElement("span");
+      label.className = "progress-label";
+      label.textContent = LABELS[key];
+      const track = document.createElement("div");
+      track.className = "progress-track";
+      const fill = document.createElement("div");
+      fill.className = "progress-fill";
+      fill.style.width = "0%";
+      track.appendChild(fill);
+      zone.appendChild(label);
+      zone.appendChild(track);
+      zones.appendChild(zone);
     });
-    nav.style.display = "none";
-    document.body.insertBefore(nav, document.body.firstChild);
+    nav.appendChild(zones);
+    container.insertBefore(nav, container.firstChild);
     setSection("learn-how");
+    return nav;
   }
   function setSection(key) {
     const idx = SECTIONS.indexOf(key);
-    document.querySelectorAll(".progress-zone").forEach((el, i) => {
-      el.classList.toggle("active", i === idx);
-      el.classList.toggle("done", i < idx);
+    document.querySelectorAll(".progress-zone").forEach((zone, i) => {
+      zone.classList.toggle("active", i === idx);
+      zone.classList.toggle("done", i < idx);
+      if (i <= idx) setZoneFill(zone, i < idx ? 1 : 0);
+      else setZoneFill(zone, 0);
     });
   }
+  function setSectionLabel(key, text) {
+    const zone = document.querySelector(`.progress-zone[data-section="${key}"]`);
+    if (!zone) return;
+    zone.querySelector(".progress-label").textContent = text;
+  }
+  function setSectionProgress(key, fraction) {
+    const zone = document.querySelector(`.progress-zone[data-section="${key}"]`);
+    if (!zone) return;
+    setZoneFill(zone, fraction);
+  }
+  function progressFraction(current, total) {
+    return total > 0 ? current / total : 0;
+  }
+  function withSectionProgress(trials, key) {
+    trials.forEach((trial, i) => {
+      const prevOnStart = trial.on_start;
+      trial.on_start = (arg) => {
+        setSectionProgress(key, progressFraction(i, trials.length));
+        if (prevOnStart) prevOnStart(arg);
+      };
+    });
+    return trials;
+  }
+  function setZoneFill(zone, fraction) {
+    const clamped = Math.max(0, Math.min(1, fraction));
+    zone.querySelector(".progress-fill").style.width = `${clamped * 100}%`;
+  }
+
+  // experiment/src/experiment_chs.js
+  [...CONSENT_IMAGES, ...PRACTICE_IMAGES, ...PASSAGE_IMAGES].forEach((src) => {
+    new Image().src = src;
+  });
   function hideChrome() {
     const bar = document.querySelector("#progress-bar");
     if (bar) bar.style.display = "none";
@@ -4273,7 +4327,7 @@
     if (container) container.style.display = "none";
   }
   (async function() {
-    createProgressBar();
+    createProgressBar().style.display = "none";
     const jsPsychContainer = document.createElement("div");
     jsPsychContainer.id = "jspsych-container";
     document.body.appendChild(jsPsychContainer);
@@ -4283,7 +4337,8 @@
     });
     const progressBar = document.querySelector("#progress-bar");
     const pauseControl = createPauseButton(jsPsych, progressBar);
-    const stopControl = createStopButton(jsPsych, progressBar);
+    const stopFlag = { stopped: false };
+    const stopControl = createStopButton(jsPsych, progressBar, stopFlag);
     const chsExitSurveyTrial = () => {
       const chsSurvey = window.chsSurvey ?? null;
       if (!chsSurvey) return null;
@@ -4301,53 +4356,79 @@
     };
     const chsRecord = window.chsRecord ?? null;
     const timeline = [];
-    timeline.push(...buildConsentTimeline(chsRecord, jsPsych));
-    timeline.push({
-      type: HtmlButtonResponsePlugin,
-      stimulus: `<div class="instruction-slide">${INSTRUCTIONS}</div>`,
-      choices: ["Continue"],
-      button_html: ['<button class="jspsych-btn">%choice%</button>'],
-      on_start: () => {
-        document.body.classList.add("study-active");
-        document.querySelector("#progress-bar").style.display = "";
-      }
-    });
-    timeline.push(...buildPracticeTimeline(PRACTICE_SENTENCES));
-    if (true) {
-      timeline.push({
+    const mainTimeline = [];
+    const learnHowTrials = [
+      ...buildConsentTimeline(chsRecord, jsPsych),
+      {
         type: HtmlButtonResponsePlugin,
-        stimulus: `<div class="instruction-slide">${PRE_STORIES}</div>`,
+        stimulus: `<div class="instruction-slide">${INSTRUCTIONS}</div>`,
+        choices: ["Continue"],
+        button_html: ['<button class="jspsych-btn">%choice%</button>'],
+        on_start: () => {
+          document.body.classList.add("study-active");
+          document.querySelector("#progress-bar").style.display = "";
+        }
+      },
+      ...buildPracticeTimeline(PRACTICE_SENTENCES)
+    ];
+    mainTimeline.push(...withSectionProgress(learnHowTrials, "learn-how"));
+    if (true) {
+      const orderedPassages = [...passages];
+      shuffle(orderedPassages);
+      setSectionLabel("story-1", capitalize(orderedPassages[0].topic));
+      setSectionLabel("story-2", capitalize(orderedPassages[1].topic));
+      mainTimeline.push({
+        type: HtmlButtonResponsePlugin,
+        stimulus: `<div class="instruction-slide">${preStoriesHtml(orderedPassages[0].topic, orderedPassages[1].topic)}</div>`,
         choices: ["Let's go!"],
         button_html: ['<button class="jspsych-btn">%choice%</button>'],
         on_start: () => setSection("story-1")
       });
-      const orderedPassages = [...passages];
-      shuffle(orderedPassages);
       for (let p = 0; p < orderedPassages.length; p++) {
         if (p > 0) {
-          timeline.push({
+          mainTimeline.push({
             type: HtmlButtonResponsePlugin,
-            stimulus: BETWEEN_PASSAGES,
-            choices: ["Start next story"],
+            stimulus: betweenPassagesHtml(orderedPassages[p].topic),
+            choices: ["Start reading!"],
             button_html: ['<button class="jspsych-btn">%choice%</button>'],
             on_start: () => setSection(`story-${p + 1}`)
           });
         }
-        timeline.push(...buildPassageTimeline(orderedPassages[p], p, orderedPassages.length));
+        mainTimeline.push(
+          ...buildPassageTimeline(
+            orderedPassages[p],
+            p,
+            orderedPassages.length,
+            (passageNum, sentenceNum, total) => setSectionProgress(`story-${passageNum}`, progressFraction(sentenceNum, total))
+          )
+        );
       }
     }
-    const debriefTrial = buildDebriefTrial();
-    debriefTrial.on_start = () => {
+    timeline.push(...applyStopGuard(mainTimeline, stopFlag));
+    const enterWrapUp = () => {
       setSection("wrap-up");
       pauseControl.hide();
       stopControl.hide();
     };
-    timeline.push(debriefTrial);
-    timeline.push(buildExitSurvey());
-    timeline.push(buildFinalPage());
-    const exitTrial = chsExitSurveyTrial();
-    if (exitTrial) timeline.push(exitTrial);
-    timeline.push(buildParentDebrief());
+    const thanksTrial = buildThanksTrial();
+    thanksTrial.on_start = enterWrapUp;
+    const exitSurveyTrial = buildExitSurvey();
+    exitSurveyTrial.on_start = enterWrapUp;
+    const chsExitTrial = chsExitSurveyTrial();
+    if (chsExitTrial) {
+      const chsExitOnStart = chsExitTrial.on_start;
+      chsExitTrial.on_start = () => {
+        enterWrapUp();
+        chsExitOnStart();
+      };
+    }
+    const parentDebriefTrial = buildParentDebrief();
+    parentDebriefTrial.on_start = enterWrapUp;
+    const wrapUpTrials = [thanksTrial, exitSurveyTrial, chsExitTrial, parentDebriefTrial].filter(Boolean);
+    withSectionProgress(wrapUpTrials, "wrap-up");
+    timeline.push(...applyStopGuard([thanksTrial, exitSurveyTrial], stopFlag));
+    if (chsExitTrial) timeline.push(chsExitTrial);
+    timeline.push(parentDebriefTrial);
     await jsPsych.run(timeline);
   })();
 })();

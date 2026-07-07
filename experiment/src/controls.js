@@ -34,7 +34,13 @@ export function createPauseButton(jsPsych, container = document.body) {
   };
 }
 
-export function createStopButton(jsPsych, container = document.body) {
+// jsPsych.endCurrentTimeline() would be the natural way to skip the rest of a
+// nested timeline, but CHS's bundled jsPsych build doesn't expose it. Instead,
+// stopFlag.stopped is a shared switch: guarded trials (see applyStopGuard)
+// check it via conditional_function and skip themselves once it's set, so
+// forcing the current trial to finish is enough to fall through to whatever
+// comes after the guarded block (e.g. the wrap-up trials).
+export function createStopButton(jsPsych, container = document.body, stopFlag) {
   const btn = document.createElement("button");
   btn.id = "stop-btn";
   btn.className = "study-control-btn";
@@ -54,7 +60,10 @@ export function createStopButton(jsPsych, container = document.body) {
     });
     overlay.querySelector("#stop-confirm").addEventListener("click", () => {
       overlay.remove();
-      jsPsych.endExperiment();
+      stopFlag.stopped = true;
+      jsPsych.pluginAPI.cancelAllKeyboardResponses();
+      jsPsych.pluginAPI.clearAllTimeouts();
+      jsPsych.finishTrial();
     });
   });
 
@@ -62,4 +71,19 @@ export function createStopButton(jsPsych, container = document.body) {
     hide: () => { btn.style.display = "none"; },
     show: () => { btn.style.display = ""; },
   };
+}
+
+// Marks each trial in `trials` to be skipped once stopFlag.stopped is true,
+// so jsPsych's normal timeline advancement moves past all of them straight to
+// whatever is next (e.g. the wrap-up trials after the main content section).
+//
+// jsPsych only checks conditional_function on nodes that have their own
+// nested `.timeline` array (a bare conditional_function on a flat trial is
+// silently ignored), so each trial is wrapped in a one-item nested timeline
+// rather than mutated in place.
+export function applyStopGuard(trials, stopFlag) {
+  return trials.map((trial) => ({
+    timeline: [trial],
+    conditional_function: () => !stopFlag.stopped,
+  }));
 }

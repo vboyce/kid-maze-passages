@@ -12,62 +12,25 @@ import HtmlButtonResponsePlugin from "@jspsych/plugin-html-button-response";
 import PreloadPlugin from "@jspsych/plugin-preload";
 
 import { passages, PRACTICE_SENTENCES, PRACTICE_IMAGES } from "./stimuli.js";
-import { shuffle } from "./helper.js";
+import { shuffle, capitalize } from "./helper.js";
 import {
   INSTRUCTIONS,
-  PRE_STORIES,
-  BETWEEN_PASSAGES,
+  preStoriesHtml,
+  betweenPassagesHtml,
   INSTRUCTION_IMAGES,
 } from "./instructions.js";
 import { buildPassageTimeline, buildPracticeTimeline } from "./timeline.js";
-import { buildDebriefTrial, buildExitSurvey, buildParentDebrief, buildFinalPage } from "./survey.js";
-import { createPauseButton, createStopButton } from "./controls.js";
+import { buildThanksTrial, buildExitSurvey, buildParentDebrief } from "./survey.js";
+import { createPauseButton, createStopButton, applyStopGuard } from "./controls.js";
 import { buildConsentTimeline, CONSENT_IMAGES } from "./consent.js";
-
-const SECTIONS = ["learn-how", "story-1", "story-2", "wrap-up"];
-
-function createProgressBar() {
-  const labels = { "learn-how": "Learn how", "story-1": "Story 1", "story-2": "Story 2", "wrap-up": "Wrap-up" };
-  const nav = document.createElement("nav");
-  nav.id = "progress-bar";
-  SECTIONS.forEach((key) => {
-    const zone = document.createElement("div");
-    zone.className = "progress-zone";
-    zone.dataset.section = key;
-    zone.textContent = labels[key];
-    nav.appendChild(zone);
-  });
-  document.body.insertBefore(nav, document.body.firstChild);
-  setSection("learn-how");
-}
-
-function setSection(key) {
-  const idx = SECTIONS.indexOf(key);
-  document.querySelectorAll(".progress-zone").forEach((el, i) => {
-    el.classList.toggle("active", i === idx);
-    el.classList.toggle("done", i < idx);
-  });
-}
-
-// Fake maze trial data for ?dev=debrief preview — a mix of word lengths and errors.
-const DEV_FAKE_TRIALS = [
-  { trial_type: "maze", passage: 1, sentence: 1,
-    words: ["A", "it", "the", "cat", "runs", "quick", "slowly", "whenever"],
-    rt:      [180, 210, 230, 280, 320, 410, 520, 610],
-    correct: [1,   1,   1,   1,   1,   1,   1,   1] },
-  { trial_type: "maze", passage: 1, sentence: 2,
-    words: ["The", "big", "cat", "sat", "here", "often", "silently"],
-    rt:      [200, 290, 310, 260, 350, 480, 590],
-    correct: [1,   0,   1,   1,   0,   1,   1] },
-  { trial_type: "maze", passage: 1, sentence: 3,
-    words: ["An", "old", "dog", "runs", "fast", "toward", "something"],
-    rt:      [190, 240, 270, 330, 380, 460, 560],
-    correct: [1,   1,   1,   0,   1,   1,   1] },
-  { trial_type: "maze", passage: 2, sentence: 1,
-    words: ["She", "can", "jump", "quite", "really", "quickly", "whenever"],
-    rt:      [220, 250, 310, 370, 420, 510, 620],
-    correct: [1,   1,   1,   1,   1,   0,   1] },
-];
+import {
+  createProgressBar,
+  setSection,
+  setSectionProgress,
+  setSectionLabel,
+  progressFraction,
+  withSectionProgress,
+} from "./progress.js";
 
 export async function run({ assetPaths, input = {}, environment, title, version }) {
   createProgressBar();
@@ -90,19 +53,24 @@ export async function run({ assetPaths, input = {}, environment, title, version 
 
   const progressBar = document.querySelector("#progress-bar");
   const pauseControl = createPauseButton(jsPsych, progressBar);
-  const stopControl = createStopButton(jsPsych, progressBar);
+  const stopFlag = { stopped: false };
+  const stopControl = createStopButton(jsPsych, progressBar, stopFlag);
 
   const timeline = [];
 
   if (new URLSearchParams(window.location.search).get("dev") === "debrief") {
     setSection("wrap-up");
-    timeline.push(buildDebriefTrialFromStats(computeStats(DEV_FAKE_TRIALS)));
+    timeline.push(buildThanksTrial());
     timeline.push(buildExitSurvey());
     timeline.push(buildParentDebrief());
-    timeline.push(buildFinalPage());
     await jsPsych.run(timeline);
     return;
   }
+
+  // Consent through the last passage are all guarded by stopFlag (applyStopGuard),
+  // so Stop Study can skip the rest of it from anywhere inside and fall
+  // through to the wrap-up trials pushed after it.
+  const mainTimeline = [];
 
   const BASE = "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/";
   const passageImages = passages.flatMap((p) =>
@@ -112,7 +80,7 @@ export async function run({ assetPaths, input = {}, environment, title, version 
     BASE + "115176-703930484_tiny-ezgif.com-video-to-gif-converter.gif",
     BASE + "330px-Wikipedia20_animated_Confetti.gif",
   ];
-  timeline.push({
+  mainTimeline.push({
     type: PreloadPlugin,
     images: [...CONSENT_IMAGES, ...INSTRUCTION_IMAGES, ...PRACTICE_IMAGES, ...passageImages, ...miscImages],
   });
@@ -120,57 +88,80 @@ export async function run({ assetPaths, input = {}, environment, title, version 
   const skipConsent = new URLSearchParams(window.location.search).get("dev") === "skip-consent";
   // In CHS, window.chsRecord is pre-loaded. Pass null for dev-mode placeholder screens.
   const chsRecord = skipConsent ? null : (window.chsRecord ?? null);
-  timeline.push(...buildConsentTimeline(chsRecord));
 
-  // Instructions — progress bar already shows "learn-how" from createProgressBar()
-  timeline.push({
-    type: HtmlButtonResponsePlugin,
-    stimulus: `<div class="instruction-slide">${INSTRUCTIONS}</div>`,
-    choices: ["Continue"],
-  });
-
-  // Practice
-  timeline.push(...buildPracticeTimeline(PRACTICE_SENTENCES));
-
-  // Buffer screen before first story
-  timeline.push({
-    type: HtmlButtonResponsePlugin,
-    stimulus: `<div class="instruction-slide">${PRE_STORIES}</div>`,
-    choices: ["Let's go!"],
-    on_start: () => setSection("story-1"),
-  });
+  // Learn-how section: consent, instructions, practice — page-by-page progress
+  // fill across all of it (progress bar already shows "learn-how" as active
+  // from createProgressBar()).
+  const learnHowTrials = [
+    ...buildConsentTimeline(chsRecord),
+    {
+      type: HtmlButtonResponsePlugin,
+      stimulus: `<div class="instruction-slide">${INSTRUCTIONS}</div>`,
+      choices: ["Continue"],
+    },
+    ...buildPracticeTimeline(PRACTICE_SENTENCES),
+  ];
+  mainTimeline.push(...withSectionProgress(learnHowTrials, "learn-how"));
 
   // Main passages — order randomized per child
   const orderedPassages = [...passages];
   shuffle(orderedPassages);
+  setSectionLabel("story-1", capitalize(orderedPassages[0].topic));
+  setSectionLabel("story-2", capitalize(orderedPassages[1].topic));
+
+  // Buffer screen before first story
+  mainTimeline.push({
+    type: HtmlButtonResponsePlugin,
+    stimulus: `<div class="instruction-slide">${preStoriesHtml(orderedPassages[0].topic, orderedPassages[1].topic)}</div>`,
+    choices: ["Let's go!"],
+    on_start: () => setSection("story-1"),
+  });
+
   for (let p = 0; p < orderedPassages.length; p++) {
     if (p > 0) {
-      timeline.push({
+      mainTimeline.push({
         type: HtmlButtonResponsePlugin,
-        stimulus: BETWEEN_PASSAGES,
-        choices: ["Start next story"],
+        stimulus: betweenPassagesHtml(orderedPassages[p].topic),
+        choices: ["Start reading!"],
         on_start: () => setSection(`story-${p + 1}`),
       });
     }
-    timeline.push(...buildPassageTimeline(orderedPassages[p], p, orderedPassages.length));
+    mainTimeline.push(
+      ...buildPassageTimeline(orderedPassages[p], p, orderedPassages.length, (passageNum, sentenceNum, total) =>
+        setSectionProgress(`story-${passageNum}`, progressFraction(sentenceNum, total))
+      )
+    );
   }
 
-  // Wrap-up: debrief, survey, final page
-  const debriefTrial = buildDebriefTrial(jsPsych);
-  debriefTrial.on_start = () => {
+  timeline.push(...applyStopGuard(mainTimeline, stopFlag));
+
+  // Wrap-up: thanks screen, exit survey, then parent debrief (shown after CHS's
+  // video-permission step in production; here it follows directly since there's
+  // no such step locally). Page-by-page progress fill across all of it.
+  // Stopping early skips the thanks screen and exit survey but always still
+  // shows the parent debrief — enterWrapUp is attached to every wrap-up trial
+  // (it's idempotent) so the progress bar and pause/stop buttons update
+  // correctly whichever of them ends up running first.
+  const enterWrapUp = () => {
     setSection("wrap-up");
     pauseControl.hide();
     stopControl.hide();
   };
-  timeline.push(debriefTrial);
 
-  timeline.push(buildExitSurvey());
+  const thanksTrial = buildThanksTrial();
+  thanksTrial.on_start = enterWrapUp;
 
-  // Final page: kid-facing "you're done" + brief explanation
-  timeline.push(buildFinalPage());
+  const exitSurveyTrial = buildExitSurvey();
+  exitSurveyTrial.on_start = enterWrapUp;
 
-  // TODO: add parent exit survey here
-  timeline.push(buildParentDebrief());
+  const parentDebriefTrial = buildParentDebrief();
+  parentDebriefTrial.on_start = enterWrapUp;
+
+  const wrapUpTrials = [thanksTrial, exitSurveyTrial, parentDebriefTrial];
+  withSectionProgress(wrapUpTrials, "wrap-up");
+
+  timeline.push(...applyStopGuard([thanksTrial, exitSurveyTrial], stopFlag));
+  timeline.push(parentDebriefTrial);
 
   await jsPsych.run(timeline);
 }

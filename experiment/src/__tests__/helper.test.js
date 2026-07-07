@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { shuffle } from "../helper.js";
+import { shuffle, capitalize } from "../helper.js";
 
 describe("shuffle", () => {
   it("modifies the array in place (same reference)", () => {
@@ -32,5 +32,19 @@ describe("shuffle", () => {
     const arr = [];
     shuffle(arr);
     expect(arr).toEqual([]);
+  });
+});
+
+describe("capitalize", () => {
+  it("uppercases the first letter of a lowercase word", () => {
+    expect(capitalize("whales")).toBe("Whales");
+  });
+
+  it("leaves an already-capitalized word unchanged", () => {
+    expect(capitalize("Dinosaurs")).toBe("Dinosaurs");
+  });
+
+  it("returns an empty string unchanged", () => {
+    expect(capitalize("")).toBe("");
   });
 });

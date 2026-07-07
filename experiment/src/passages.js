@@ -4,6 +4,7 @@
 export const passages = [
   {
     title: "T. rex's Tiny Arms",
+    topic: "dinosaurs",
     sentences: [
       {"num": 1, "sent": "Tyrannosaurus rex is one of the most famous dinosaurs ever.", "distractor": "--- pies vote meet mike idea touch clubs throttle feels.", "img": "trex_recon.jpg", "credit": "by Nobu Tamura (CC-BY-SA)"},
       {"num": 2, "sent": "For such a huge, powerful hunter, it had surprisingly tiny arms.", "distractor": "--- worth soon onto, symptoms replies, hour link bibliography josh wrote.", "img": null, "credit": null},
@@ -34,6 +35,7 @@ export const passages = [
   },
   {
     title: "Whale Culture",
+    topic: "whales",
     sentences: [
       {"num": 1, "sent": "Humpback whales are known for their complex songs and exciting jumps out of the water.", "distractor": "--- worldly real choose felt winner replaced stayed guys candidate grail name own told choice.", "img": "humpback_sing.jpg", "credit": ""},
       {"num": 2, "sent": "They are also some of the most creative hunters in the ocean.", "distractor": "--- eye jack push fit gain doubt yesterday tribune trip gone assume.", "img": null, "credit": null},

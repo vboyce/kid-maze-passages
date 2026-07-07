@@ -12,16 +12,17 @@ function imageTrial(img, credit, aboveText = null) {
     stimulus:
       (aboveText ? `<h2>${aboveText}</h2>` : "") +
       `<img src="${IMAGE_BASE_URL}${img}" alt=""` +
-      ` style="width:75%;max-height:55vh;display:block;margin:0 auto;">` +
+      ` style="width:75%;max-height:55vh;object-fit:contain;display:block;margin:0 auto;">` +
       `<p class="img-credit">${credit ?? ""}</p>` +
       `<p class="continue-hint">Press spacebar to continue</p>`,
     choices: [" "],
   };
 }
 
-export function buildPassageTimeline(passage, passageIndex, numPassages) {
+export function buildPassageTimeline(passage, passageIndex, numPassages, onProgress) {
   const items = [];
   const passageNum = passageIndex + 1;
+  const totalSentences = passage.sentences.length;
 
   for (let s = 0; s < passage.sentences.length; s++) {
     const sent = passage.sentences[s];
@@ -34,6 +35,9 @@ export function buildPassageTimeline(passage, passageIndex, numPassages) {
       redo_message: REDO_MESSAGE,
       show_key_labels: true,
       data: { passage: passageNum, sentence: sent.num },
+      on_finish: () => {
+        if (onProgress) onProgress(passageNum, sent.num, totalSentences);
+      },
     });
 
     if (sent.img != null) {

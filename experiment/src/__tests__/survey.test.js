@@ -1,25 +1,25 @@
 import { describe, it, expect } from "vitest";
 import SurveyTextPlugin from "@jspsych/plugin-survey-text";
 import HtmlButtonResponsePlugin from "@jspsych/plugin-html-button-response";
-import { buildDebriefTrial, buildExitSurvey, buildFinalPage } from "../survey.js";
+import { buildThanksTrial, buildExitSurvey } from "../survey.js";
 
 // ---------------------------------------------------------------------------
-// buildDebriefTrial
+// buildThanksTrial
 // ---------------------------------------------------------------------------
 
-describe("buildDebriefTrial", () => {
+describe("buildThanksTrial", () => {
   it("returns an HtmlButtonResponse trial", () => {
-    const trial = buildDebriefTrial();
+    const trial = buildThanksTrial();
     expect(trial.type).toBe(HtmlButtonResponsePlugin);
   });
 
   it("has at least one choice", () => {
-    const trial = buildDebriefTrial();
+    const trial = buildThanksTrial();
     expect(trial.choices.length).toBeGreaterThan(0);
   });
 
   it("stimulus contains the heading", () => {
-    const trial = buildDebriefTrial();
+    const trial = buildThanksTrial();
     expect(trial.stimulus).toContain("Thanks for reading!");
   });
 });
@@ -49,26 +49,5 @@ describe("buildExitSurvey", () => {
   it("tags trial data with survey: 'exit'", () => {
     const trial = buildExitSurvey();
     expect(trial.data).toMatchObject({ survey: "exit" });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// buildFinalPage
-// ---------------------------------------------------------------------------
-
-describe("buildFinalPage", () => {
-  it("returns an HtmlButtonResponse trial", () => {
-    const trial = buildFinalPage();
-    expect(trial.type).toBe(HtmlButtonResponsePlugin);
-  });
-
-  it("has a single Done button", () => {
-    const trial = buildFinalPage();
-    expect(trial.choices).toHaveLength(1);
-  });
-
-  it("stimulus contains debrief information about the study", () => {
-    const trial = buildFinalPage();
-    expect(trial.stimulus.toLowerCase()).toMatch(/read/);
   });
 });

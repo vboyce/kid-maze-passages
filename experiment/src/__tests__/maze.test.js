@@ -221,6 +221,53 @@ describe("MazePlugin — font size scaling", () => {
   });
 });
 
+describe("MazePlugin — redo delay timing", () => {
+  it("installs keyboard listener only after both the error delay and the key-release gap have elapsed", () => {
+    const pendingTimeouts = [];
+    let capturedCallback = null;
+
+    const jsPsych = {
+      pluginAPI: {
+        getKeyboardResponse: ({ callback_function }) => { capturedCallback = callback_function; },
+        setTimeout: (fn, delay) => pendingTimeouts.push({ fn, delay }),
+        clearAllTimeouts: vi.fn(),
+        cancelAllKeyboardResponses: vi.fn(),
+      },
+      finishTrial: vi.fn(),
+    };
+
+    const plugin = new MazePlugin(jsPsych);
+    plugin.trial(makeDisplay(), makeParams({ order: [0, 0, 0], delay: 500 }));
+
+    // Initial listener installed synchronously
+    expect(capturedCallback).not.toBeNull();
+
+    // Simulate wrong key press
+    const cb = capturedCallback;
+    capturedCallback = null;
+    cb({ key: "i", rt: 100 }); // wrong (correct is left=e)
+
+    // Error delay is queued; no listener yet
+    expect(pendingTimeouts).toHaveLength(1);
+    expect(pendingTimeouts[0].delay).toBe(500);
+    expect(capturedCallback).toBeNull();
+
+    // Fire the error delay
+    pendingTimeouts.shift().fn();
+
+    // Key-release gap is queued; listener still not installed
+    expect(pendingTimeouts).toHaveLength(1);
+    expect(pendingTimeouts[0].delay).toBe(150);
+    expect(capturedCallback).toBeNull();
+
+    // Fire the key-release gap
+    pendingTimeouts.shift().fn();
+
+    // Now listener is installed
+    expect(capturedCallback).not.toBeNull();
+  });
+});
+
 describe("MazePlugin — redo mode", () => {
   it("wrong then correct: first-attempt correct[0] is 0", () => {
     const jsPsych = makeMockJsPsych();

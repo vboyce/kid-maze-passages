@@ -327,7 +327,8 @@ class MazePlugin {
     const handleMistake = () => {
       const div = display_element.querySelector("#feedback");
       div.innerHTML = currentRedoMsg;
-      installResponse();
+      // Short gap lets a held-down key be released before the listener activates.
+      this.jsPsych.pluginAPI.setTimeout(installResponse, 150);
     };
 
     const afterResponse = (info) => {

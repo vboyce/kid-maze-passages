@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { buildPassageTimeline, buildPracticeTimeline } from "../timeline.js";
 import MazePlugin from "../maze.js";
 import HtmlButtonResponsePlugin from "@jspsych/plugin-html-button-response";
@@ -77,6 +77,35 @@ describe("buildPassageTimeline", () => {
     const items = buildPassageTimeline(passage, 0, 1);
     expect(items[0].correct).toBe(sentWithImg.sent);
     expect(items[0].distractor).toBe(sentWithImg.distractor);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildPassageTimeline — per-sentence progress reporting
+// ---------------------------------------------------------------------------
+
+describe("buildPassageTimeline — progress reporting", () => {
+  const sent1 = { num: 1, sent: "The cat sat.", distractor: "x-x-x dog ran.", img: null, credit: null };
+  const sent2 = { num: 2, sent: "A dog ran.", distractor: "x-x-x cat sat.", img: null, credit: null };
+
+  it("calls onProgress with passage number, sentence number, and total sentences when a maze trial finishes", () => {
+    const passage = { title: "Test", sentences: [sent1, sent2] };
+    const onProgress = vi.fn();
+    const items = buildPassageTimeline(passage, 0, 1, onProgress);
+    const mazeItems = items.filter((t) => t.type === MazePlugin);
+
+    mazeItems[0].on_finish();
+    expect(onProgress).toHaveBeenCalledWith(1, 1, 2);
+
+    mazeItems[1].on_finish();
+    expect(onProgress).toHaveBeenCalledWith(1, 2, 2);
+  });
+
+  it("does not throw when onProgress is omitted", () => {
+    const passage = { title: "Test", sentences: [sent1] };
+    const items = buildPassageTimeline(passage, 0, 1);
+    const maze = items.find((t) => t.type === MazePlugin);
+    expect(() => maze.on_finish()).not.toThrow();
   });
 });
 
