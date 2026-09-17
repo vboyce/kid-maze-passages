@@ -12,3 +12,19 @@ __pycache__/
 
 # Generated logs
 *.log
+
+# R
+.Rproj.user
+.Rhistory
+
+# Participant data (contains child hashed IDs, birthdates, etc. — never commit)
+data/
+
+# Stray local exports, not project source
+Copy of Lookit Peer Reviews*.csv
+Development of Reading*Children Helping Science*
+Screenshot from *.png
+
+# Stale build output (superseded by chs_output/, built via build_chs.sh)
+deploy_experiment/
+experiment_0.1.0.zip

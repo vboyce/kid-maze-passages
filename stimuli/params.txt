@@ -1,0 +1,12 @@
+min_delta: 10
+min_abs: 25
+num_to_test: 100
+dictionary_loc: "wordfreq_distractor"
+dictionary_class: "wordfreq_English_dict"
+threshold_loc: "wordfreq_distractor"
+threshold_name: "get_thresholds"
+model: "EleutherAI/pythia-160m"
+backend: "transformers"
+exclude_words: "/home/vboyce/Research/maze-distractor-generator/exclude.txt"
+include_words: "/home/vboyce/Research/maze-distractor-generator/curated_word_list.txt"
+max_repeat: 1

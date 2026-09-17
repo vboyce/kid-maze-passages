@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Full test suite. Currently identical to script/test_fast since the project
+# has no slower integration/e2e tier yet -- add one here as it grows.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+trap 'rc=$?; command -v prove_it >/dev/null 2>&1 && prove_it record --name full-tests --result $rc' EXIT
+
+./script/test_fast
