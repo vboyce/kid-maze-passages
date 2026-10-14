@@ -1,0 +1,115 @@
+---
+title: "Expt-1 feedback summary (parents and children)"
+output:
+  html_document:
+    toc: true
+---
+
+<!--
+Reads only de-identified files in data_clean/ (written by
+analysis/import_data.R): the hand-coded parent feedback categories, not the
+parent's raw text, and the children's exit-survey answers.
+  Rscript -e 'rmarkdown::render("analysis/feedback_summary.Rmd")'
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(here)
+
+sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
+parent <- read_csv(here("data_clean", "parent_feedback.csv"), show_col_types = FALSE)
+exit_survey <- read_csv(here("data_clean", "exit_survey.csv"),
+                        col_types = cols(.default = col_character()), na = "")
+
+PARENT_FLAGS <- c("parent_study_notes_positive", "parent_confusing", "parent_boring",
+                  "parent_too_long", "parent_too_cheap")
+# Question wording is from experiment/src/survey.js.
+CHILD_QUESTIONS <- c(
+  confusing = "Was there anything confusing or tricky?",
+  length = "How was the length of the study? One longer topic or more shorter topics?",
+  future_topics = "What topics would you like to read about in a future study?",
+  improvements = "Is there anything that would make this study better or more fun?",
+  other_comments = "Any other comments?"
+)
+stopifnot(
+  identical(names(parent), c("session", PARENT_FLAGS, "parent_technical")),
+  all(map_lgl(parent[PARENT_FLAGS], is.logical)),
+  !anyNA(parent[PARENT_FLAGS]),
+  all(c("session", names(CHILD_QUESTIONS)) %in% names(exit_survey))
+)
+
+parent <- parent |>
+  mutate(parent_uncategorized = !if_any(all_of(PARENT_FLAGS)) & is.na(parent_technical))
+n_child <- exit_survey |> filter(if_any(all_of(names(CHILD_QUESTIONS)), ~ !is.na(.x))) |> nrow()
+```
+
+There are `r nrow(sessions)` sessions in total. Of these, `r nrow(parent)` have parent feedback and `r n_child` have at least one exit-survey answer from the child.
+
+# Parent feedback
+
+Parent feedback was hand-coded in `data/demographic_coding.csv`. Only the codes are used here, not the raw text. One piece of feedback can be in several categories.
+
+```{r parent-counts}
+parent |>
+  summarize(across(all_of(PARENT_FLAGS), sum),
+            parent_technical = sum(!is.na(parent_technical)),
+            parent_uncategorized = sum(parent_uncategorized)) |>
+  pivot_longer(everything(), names_to = "category", values_to = "n") |>
+  mutate(category = str_remove(category, "^parent_"),
+         percent = round(100 * n / nrow(parent))) |>
+  knitr::kable(caption = str_c("Out of ", nrow(parent), " sessions with parent feedback"))
+```
+
+## Technical problems
+
+These are the coder's notes, not the parent's words.
+
+```{r parent-technical}
+parent |>
+  filter(!is.na(parent_technical)) |>
+  select(session, parent_technical) |>
+  knitr::kable()
+```
+
+# Children's exit survey
+
+These answers haven't been hand-coded. For each question, the answers that only say "no" or similar are counted and set aside, and the rest are listed word for word. An answer is set aside if, lowercased and stripped of punctuation and whitespace, it matches the pattern below. The variants that were set aside are listed too, so the pattern can be checked.
+
+```{r non-answer}
+NON_ANSWER_PATTERN <- "^(no+|nope|not really|none|nothing|na|n a|idk|i dont know|no thanks?( you)?)$"
+normalize <- function(x) str_squish(str_remove_all(str_to_lower(x), "[[:punct:]]"))
+```
+
+`r str_c("\x60", NON_ANSWER_PATTERN, "\x60")`
+
+```{r child-counts}
+child_long <- exit_survey |>
+  select(session, all_of(names(CHILD_QUESTIONS))) |>
+  pivot_longer(-session, names_to = "question", values_to = "answer") |>
+  filter(!is.na(answer)) |>
+  mutate(answer = str_trim(answer),
+         non_answer = str_detect(normalize(answer), NON_ANSWER_PATTERN))
+
+child_long |>
+  summarize(answered = n(), substantive = sum(!non_answer), non_answer = sum(non_answer),
+            .by = question) |>
+  mutate(question = factor(question, levels = names(CHILD_QUESTIONS))) |>
+  arrange(question) |>
+  knitr::kable()
+```
+
+```{r child-answers, results = "asis"}
+for (q in names(CHILD_QUESTIONS)) {
+  answers <- child_long |> filter(question == q)
+  cat("\n## ", q, "\n\n*", CHILD_QUESTIONS[[q]], "*\n\n", sep = "")
+  set_aside <- answers |> filter(non_answer) |> count(variant = normalize(answer), sort = TRUE)
+  cat("Set aside as non-answers: ",
+      str_c(set_aside$variant, " (", set_aside$n, ")", collapse = ", "), "\n\n", sep = "")
+  answers |>
+    filter(!non_answer) |>
+    select(session, answer) |>
+    knitr::kable() |>
+    print()
+}
+```

@@ -1,0 +1,496 @@
+---
+title: "Kid-maze study 1 (expt-1) analysis"
+output:
+  html_document:
+    toc: true
+---
+
+<!--
+Follows the outline in notes "kid-maze study 1 analysis outline". Reads the
+de-identified files in data_clean/ (written by analysis/import_data.R); only
+the data-collection date range comes from data/participant_key.csv.
+  Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd")'
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(here)
+
+theme_set(theme_minimal(base_size = 12) + theme(panel.grid.minor = element_blank()))
+SERIES_COLOR <- "#2a78d6"
+# Exclusion tiers, in a fixed order with a fixed color each.
+TIERS <- c("lax", "medium", "strict")
+TIER_COLORS <- c(lax = "#2a78d6", medium = "#eb6834", strict = "#1baf7a")
+# Whether a session read all the passage sentences.
+COMPLETION_COLORS <- c("read both stories" = "#2a78d6", "did not finish" = "#eb6834")
+# NS-Maze (Boyce & Levy 2023) excluded participants below this accuracy.
+ACCURACY_THRESHOLD <- 0.8
+
+N_PASSAGE_SENTENCES <- 49
+# Medium exclusion: earlier sessions may have read at most this many passage
+# sentences (about 1/4 of a 24-25-sentence story).
+MAX_PRIOR_SENTENCES_MEDIUM <- 6
+# Word-level RT exclusions, as in Boyce & Levy (2023) NS-Maze.
+MIN_RT <- 100
+MAX_RT <- 5000
+
+sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE) |>
+  mutate(completion = factor(if_else(finished_reading, "read both stories", "did not finish"),
+                             levels = names(COMPLETION_COLORS)))
+maze <- read_csv(here("data_clean", "maze.csv"), show_col_types = FALSE)
+passages <- read_csv(here("data_clean", "passages.csv"), show_col_types = FALSE)
+parent_feedback <- read_csv(here("data_clean", "parent_feedback.csv"), show_col_types = FALSE)
+
+stopifnot(
+  !anyDuplicated(sessions$session),
+  all(maze$session %in% sessions$session),
+  nrow(distinct(passages, topic, sentence)) == N_PASSAGE_SENTENCES
+)
+
+passage_words <- maze |> filter(!is_practice)
+```
+
+# Methods
+
+We recruited approximately 200 children ages 8-12yo from children helping science to each read two short passages. One passage was about whales, one was about dinosaurs, both were around 300 words. 
+## Stories
+
+```{r story-stats}
+passages |>
+  summarize(sentences = n_distinct(sentence), words = n(),
+            mean_words_per_sentence = round(words / sentences, 1), .by = topic) |>
+  knitr::kable()
+```
+
+The text of each story, with one sentence per line:
+
+```{r story-text, results = "asis"}
+for (t in unique(passages$topic)) {
+  cat("\n### ", t, "\n\n", sep = "")
+  passages |>
+    filter(topic == t) |>
+    summarize(text = str_c(word, collapse = " "), .by = sentence) |>
+    mutate(line = str_c(sentence, ". ", text)) |>
+    pull(line) |>
+    str_c(collapse = "  \n") |>
+    cat("\n")
+}
+```
+
+## Experiment structure
+
+Each session has `r n_distinct(maze$trial_index[maze$is_practice])` practice trials, then both stories one sentence per trial, in counterbalanced order:
+
+```{r story-order}
+passage_words |>
+  distinct(session, passage, topic) |>
+  filter(passage == 1) |>
+  count(first_story = topic) |>
+  knitr::kable()
+```
+
+## Data collected
+
+```{r dates}
+# Session dates are identifying (with age, they give a birthdate), so they're
+# only in data/; only the range is reported here.
+key_path <- here("data", "participant_key.csv")
+if (!file.exists(key_path)) stop("Need ", key_path, " for the data-collection date range.")
+session_dates <- read_csv(key_path, show_col_types = FALSE) |> pull(date_created) |> as_date()
+stopifnot(length(session_dates) == nrow(sessions))
+```
+
+`r nrow(sessions)` sessions from `r n_distinct(sessions$child)` children (`r n_distinct(sessions$family)` families), collected `r min(session_dates)` to `r max(session_dates)`.
+
+# Experience and completion
+
+## Ages and how long it took
+
+```{r age-hist}
+# 3-month bins starting on whole years (e.g. [96, 99) months); the axis is
+# labeled in years.
+ggplot(sessions, aes(x = age_months)) +
+  # explicit breaks past the oldest child, so a child aged exactly 156 months
+  # gets their own bin instead of being folded into [153, 156)
+  geom_histogram(breaks = seq(96, max(sessions$age_months) + 3, by = 3), closed = "left",
+                 fill = SERIES_COLOR, color = "white") +
+  scale_x_continuous(breaks = seq(96, 156, by = 12), labels = \(m) m / 12) +
+  labs(x = "Age (years; bars are 3 months)", y = "Sessions",
+       title = "Children's ages (all sessions)")
+```
+
+Reading time is the sum of the time spent on every passage word, including the time after mistakes. It excludes breaks, image screens, and pauses. Session time runs from the start of the experiment to the last recorded trial, so it does include them.
+
+```{r durations}
+reading_time <- passage_words |>
+  summarize(reading_minutes = sum(cumrt) / 60000, .by = session)
+durations <- sessions |>
+  filter(finished_reading) |>
+  left_join(reading_time, by = "session")
+stopifnot(!anyNA(durations$reading_minutes))
+
+durations |>
+  summarize(across(c(session_minutes, reading_minutes),
+                   list(median = median, q25 = ~ quantile(.x, 0.25), q75 = ~ quantile(.x, 0.75),
+                        max = max))) |>
+  pivot_longer(everything(), names_to = c("measure", ".value"), names_pattern = "(.*_minutes)_(.*)") |>
+  mutate(across(where(is.numeric), ~ round(.x, 1))) |>
+  knitr::kable(caption = str_c("Minutes, sessions that read all ", N_PASSAGE_SENTENCES,
+                               " sentences (n = ", nrow(durations), ")"))
+```
+
+```{r session-minutes}
+# Log scale: sessions run from under a minute to many hours (a tab left open).
+ggplot(sessions, aes(x = session_minutes, fill = completion)) +
+  geom_histogram(bins = 40, color = "white") +
+  scale_x_log10(breaks = c(1, 3, 10, 30, 100, 300)) +
+  scale_fill_manual(values = COMPLETION_COLORS) +
+  labs(x = "Session time (minutes, log scale)", y = "Sessions", fill = NULL,
+       title = "Session time, by whether the session read both stories (all sessions)") +
+  theme(legend.position = "top")
+```
+
+```{r age-by-reading-time}
+ggplot(durations, aes(x = age_months / 12, y = reading_minutes)) +
+  geom_point(color = SERIES_COLOR, alpha = 0.7, size = 2.5) +
+  geom_smooth(method = "lm", color = "grey30", linewidth = 0.7) +
+  labs(x = "Age (years)", y = "Reading time (minutes)",
+       title = "Reading time by age (sessions that read both stories)")
+```
+
+## How far children got
+
+```{r how-far}
+sessions |>
+  mutate(progress = case_when(
+    n_passage_sentences == 0 ~ "no passage sentences",
+    n_passage_sentences < N_PASSAGE_SENTENCES ~ "part of the stories",
+    TRUE ~ "both stories"
+  )) |>
+  count(progress) |>
+  knitr::kable()
+
+sessions |>
+  filter(n_passage_sentences > 0, n_passage_sentences < N_PASSAGE_SENTENCES) |>
+  ggplot(aes(x = n_passage_sentences)) +
+  geom_histogram(binwidth = 2, boundary = 0, fill = SERIES_COLOR, color = "white") +
+  labs(x = "Passage sentences read", y = "Sessions",
+       title = "Where sessions that started but didn't finish the stories stopped")
+```
+
+## Feedback
+
+Parent and child feedback is summarized in `analysis/feedback_summary.Rmd`. In brief, `r sum(parent_feedback$parent_too_long)` of `r nrow(parent_feedback)` parents with feedback said the study was too long, and `r sum(parent_feedback$parent_study_notes_positive)` were positive.
+
+## Accuracy
+
+Accuracy is the proportion of passage words where the first selection was correct. The first word of each sentence is excluded, because it's paired with "---".
+
+```{r accuracy}
+session_accuracy <- passage_words |>
+  filter(word_position > 1) |>
+  summarize(accuracy = mean(correct), n_words = n(), .by = session) |>
+  left_join(sessions, by = "session")
+
+ggplot(session_accuracy, aes(x = age_months / 12, y = accuracy, color = completion)) +
+  geom_hline(yintercept = ACCURACY_THRESHOLD, color = "grey40", linetype = "dashed") +
+  geom_point(alpha = 0.7, size = 2.5) +
+  scale_color_manual(values = COMPLETION_COLORS) +
+  labs(x = "Age (years)", y = "Accuracy", color = NULL,
+       title = "Accuracy by age (all sessions with passage data)",
+       subtitle = str_c("Dashed line: ", ACCURACY_THRESHOLD,
+                        ", the NS-Maze exclusion threshold")) +
+  theme(legend.position = "top")
+```
+
+# Exclusions
+
+* **lax**: every session with any passage data, including repeat sessions.
+* **medium**: sessions that read all `r N_PASSAGE_SENTENCES` sentences, where the child's earlier sessions read at most `r MAX_PRIOR_SENTENCES_MEDIUM` passage sentences (about 1/4 of a story).
+* **strict**: sessions that read all `r N_PASSAGE_SENTENCES` sentences, where the child had no earlier session that reached the stories, the child was visible in the consent video, and the child has no reported dyslexia.
+
+```{r exclusions}
+session_tiers <- sessions |>
+  arrange(child, session_number) |>
+  mutate(prior_max_sentences = lag(cummax(n_passage_sentences), default = 0), .by = child) |>
+  mutate(
+    lax = n_passage_sentences > 0,
+    medium = finished_reading & prior_max_sentences <= MAX_PRIOR_SENTENCES_MEDIUM,
+    has_dyslexia = str_detect(replace_na(conditions, ""), "\\bdyslexia\\b"),
+    strict = finished_reading & prior_max_sentences == 0 & !no_child_visible & !has_dyslexia
+  ) |>
+  arrange(session)
+stopifnot(
+  # each tier is a subset of the one before
+  all(session_tiers$lax | !session_tiers$medium),
+  all(session_tiers$medium | !session_tiers$strict)
+)
+
+# One row per session per tier it is in.
+tiered <- session_tiers |>
+  pivot_longer(all_of(TIERS), names_to = "tier", values_to = "included") |>
+  filter(included) |>
+  mutate(tier = factor(tier, levels = TIERS))
+
+tiered |>
+  summarize(sessions = n(), children = n_distinct(child), .by = tier) |>
+  knitr::kable()
+```
+
+# Reliability
+
+## Accuracy by exclusion tier and age
+
+```{r accuracy-by-tier}
+tier_accuracy <- tiered |>
+  inner_join(session_accuracy |> select(session, accuracy), by = "session") |>
+  mutate(age_years = floor(age_months / 12))
+
+tier_accuracy |>
+  summarize(sessions = n(), mean_accuracy = round(mean(accuracy), 3), .by = c(tier, age_years)) |>
+  arrange(tier, age_years) |>
+  pivot_wider(names_from = tier, values_from = c(sessions, mean_accuracy)) |>
+  knitr::kable()
+
+ggplot(tier_accuracy, aes(x = factor(age_years), y = accuracy, color = tier)) +
+  geom_point(position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.7),
+             alpha = 0.6, size = 2) +
+  scale_color_manual(values = TIER_COLORS) +
+  labs(x = "Age (years)", y = "Accuracy", color = "Tier",
+       title = "Per-session accuracy by age and exclusion tier")
+```
+
+## Split-half reliability of RT (story 1 vs. story 2)
+
+For each session, mean log RT is computed separately for the two stories, and then correlated across sessions. The RT exclusions (used in all RT analyses below) drop:
+
+* sessions with accuracy under `r ACCURACY_THRESHOLD`
+* the first word of each sentence (paired with "---")
+* incorrect words (words after a mistake in the same sentence are kept)
+* RTs under `r MIN_RT` ms or over `r MAX_RT` ms
+
+The Spearman-Brown correction estimates the reliability of the full two-story session.
+
+```{r split-half}
+accurate_sessions <- session_accuracy |> filter(accuracy >= ACCURACY_THRESHOLD) |> pull(session)
+rt_words <- passage_words |>
+  filter(session %in% accurate_sessions, word_position > 1, correct == 1,
+         rt >= MIN_RT, rt <= MAX_RT)
+
+story_rt <- rt_words |>
+  summarize(mean_log_rt = mean(log(rt)), .by = c(session, topic)) |>
+  pivot_wider(names_from = topic, values_from = mean_log_rt)
+stopifnot(identical(sort(setdiff(names(story_rt), "session")), c("dinosaurs", "whales")))
+
+split_half <- tiered |>
+  inner_join(story_rt, by = "session") |>
+  filter(!is.na(dinosaurs), !is.na(whales)) |>
+  summarize(sessions = n(), r = cor(dinosaurs, whales), .by = tier) |>
+  mutate(spearman_brown = 2 * r / (1 + r), across(c(r, spearman_brown), ~ round(.x, 3)))
+knitr::kable(split_half)
+
+tiered |>
+  inner_join(story_rt, by = "session") |>
+  ggplot(aes(x = exp(dinosaurs), y = exp(whales))) +
+  geom_abline(color = "grey70") +
+  geom_point(color = SERIES_COLOR, alpha = 0.7, size = 2) +
+  scale_x_log10() +
+  scale_y_log10() +
+  facet_wrap(~ tier) +
+  labs(x = "Dinosaur story: geometric mean RT (ms)", y = "Whale story: geometric mean RT (ms)",
+       title = "Per-session RT on the two stories")
+```
+
+# RT and errors
+
+These plots use every passage word except the first of each sentence, from all sessions with passage data. Unlike the RT analyses above, nothing is excluded for accuracy or RT range. The RT is that of the first selection, so for an error it's the time to the wrong choice.
+
+```{r rt-error-distributions}
+first_selections <- passage_words |>
+  filter(word_position > 1) |>
+  left_join(sessions |> select(session, age_months), by = "session") |>
+  mutate(selection = factor(if_else(correct == 1, "correct", "error"), levels = c("correct", "error")),
+         age_years = floor(age_months / 12),
+         # one child is 13.0 (CHS's age rounding); group them with the 12-year-olds
+         age_group = fct_reorder(if_else(age_years >= 12, "12+ years", str_c(age_years, " years")),
+                                 age_years))
+SELECTION_COLORS <- c(correct = "#2a78d6", error = "#eb6834")
+
+ggplot(first_selections, aes(x = rt, color = selection)) +
+  geom_density(linewidth = 0.8) +
+  geom_vline(xintercept = c(MIN_RT, MAX_RT), color = "grey60", linetype = "dashed") +
+  scale_x_log10(breaks = c(100, 300, 1000, 3000, 10000)) +
+  scale_color_manual(values = SELECTION_COLORS) +
+  labs(x = "RT of first selection (ms, log scale)", y = "Density", color = NULL,
+       title = "RT distributions of correct and error selections",
+       subtitle = str_c("Dashed lines: the ", MIN_RT, " and ", MAX_RT, " ms RT exclusions")) +
+  theme(legend.position = "top")
+
+ggplot(first_selections, aes(x = rt, color = selection)) +
+  geom_density(linewidth = 0.7) +
+  geom_vline(xintercept = c(MIN_RT, MAX_RT), color = "grey60", linetype = "dashed") +
+  scale_x_log10(breaks = c(100, 1000, 10000), labels = c("100", "1k", "10k")) +
+  scale_color_manual(values = SELECTION_COLORS) +
+  facet_wrap(~ age_group) +
+  labs(x = "RT of first selection (ms, log scale)", y = "Density", color = NULL,
+       title = "RT distributions of correct and error selections, by age") +
+  theme(legend.position = "top")
+```
+
+Each point below is a session. Children who select quickly with accuracy near 0.5 (chance) are probably pressing keys without reading.
+
+```{r speed-accuracy}
+session_speed <- first_selections |>
+  summarize(geometric_mean_rt = exp(mean(log(rt))), .by = session) |>
+  inner_join(session_accuracy, by = "session")
+
+ggplot(session_speed, aes(x = geometric_mean_rt, y = accuracy, color = age_months / 12)) +
+  geom_hline(yintercept = ACCURACY_THRESHOLD, color = "grey40", linetype = "dashed") +
+  geom_point(size = 2.5, alpha = 0.85) +
+  scale_x_log10() +
+  scale_color_gradient(low = "#9ec5f4", high = "#0d366b") +
+  labs(x = "Geometric mean RT of first selections (ms, log scale)", y = "Accuracy",
+       color = "Age (years)", title = "Speed and accuracy per session",
+       subtitle = str_c("Dashed line: ", ACCURACY_THRESHOLD, " accuracy"))
+```
+
+
+## RT by age
+
+Each point is a session with accuracy of at least `r ACCURACY_THRESHOLD`. Its RT is the geometric mean over correct words, with the RT exclusions above.
+
+```{r rt-by-age}
+session_rt <- rt_words |>
+  summarize(geometric_mean_rt = exp(mean(log(rt))), .by = session) |>
+  left_join(sessions |> select(session, age_months, completion), by = "session")
+stopifnot(!anyNA(session_rt$age_months))
+
+ggplot(session_rt, aes(x = age_months / 12, y = geometric_mean_rt, color = completion)) +
+  geom_point(size = 2.5, alpha = 0.75) +
+  geom_smooth(aes(group = 1), method = "lm", color = "grey30", linewidth = 0.7) +
+  scale_y_log10() +
+  scale_color_manual(values = COMPLETION_COLORS) +
+  labs(x = "Age (years)", y = "Geometric mean RT (ms, log scale)", color = NULL,
+       title = str_c("RT by age (sessions with accuracy of at least ", ACCURACY_THRESHOLD, ")")) +
+  theme(legend.position = "top")
+```
+
+# Errors within the study
+
+These use the medium-tier sessions: complete runs by children who hadn't read much of the stories before. Errors are first selections that were wrong. The first word of each sentence is excluded.
+
+```{r error-data}
+medium_words <- passage_words |>
+  filter(word_position > 1, session %in% session_tiers$session[session_tiers$medium]) |>
+  mutate(error = 1 - correct,
+         story_position = factor(if_else(passage == 1, "first story", "second story")),
+         # position within the story, 0 = first sentence, 1 = last
+         sentence_in_story = (sentence - 1) / (max(sentence) - 1),
+         .by = c(session, passage)) |>
+  # order of the sentence in the whole session, 1 to 49
+  mutate(sentence_order = dense_rank(trial_index), .by = session)
+stopifnot(max(medium_words$sentence_order) == N_PASSAGE_SENTENCES)
+```
+
+## Which words have errors
+
+Error rate per word, across `r n_distinct(medium_words$session)` sessions:
+
+```{r item-errors}
+item_errors <- medium_words |>
+  summarize(sessions = n(), error_rate = mean(error),
+            .by = c(topic, sentence, word_position, word, distractor))
+
+ggplot(item_errors, aes(x = error_rate)) +
+  geom_histogram(binwidth = 0.02, boundary = 0, fill = SERIES_COLOR, color = "white") +
+  labs(x = "Error rate", y = "Words", title = "Error rate per word")
+
+item_errors |>
+  slice_max(error_rate, n = 20) |>
+  mutate(error_rate = round(error_rate, 3)) |>
+  knitr::kable(caption = "The 20 words with the highest error rates")
+```
+
+The distractors for the spelled-out numbers were generated for the digits (see the root `TODO.md`):
+
+```{r number-words}
+item_errors |>
+  filter(topic == "dinosaurs", word %in% c("forty", "nine", "three")) |>
+  mutate(error_rate = round(error_rate, 3)) |>
+  knitr::kable()
+```
+
+## Errors over the course of the study
+
+```{r errors-by-order}
+medium_words |>
+  summarize(error_rate = mean(error), .by = c(sentence_order, story_position)) |>
+  ggplot(aes(x = sentence_order, y = error_rate, color = story_position)) +
+  geom_point(size = 2) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.7) +
+  scale_color_manual(values = c("first story" = "#2a78d6", "second story" = "#eb6834")) +
+  labs(x = "Sentence order in the session", y = "Error rate", color = NULL,
+       title = "Error rate by sentence order (mean over sessions)") +
+  theme(legend.position = "top")
+```
+
+A logistic mixed model of errors, with random intercepts for session and word. The predictors are which story it was (first or second), and position within the story (0 at the first sentence, 1 at the last).
+
+```{r error-order-model}
+error_order_model <- lme4::glmer(
+  error ~ story_position + sentence_in_story + (1 | session) + (1 | topic:sentence:word_position),
+  data = medium_words, family = binomial
+)
+broom.mixed::tidy(error_order_model, effects = "fixed") |>
+  mutate(across(where(is.numeric), ~ signif(.x, 3))) |>
+  knitr::kable(caption = "Fixed effects (log odds of an error)")
+```
+
+# Big 3: surprisal, frequency, length
+
+Word-level predictors are from `analysis/word_predictors.py` (`data_clean/word_predictors.csv`):
+
+* **surprisal**: GPT-2 (small) surprisal in bits, given the story so far, summed over the word's tokens
+* **frequency**: wordfreq Zipf frequency
+* **length**: characters, not counting punctuation at the start or end
+
+The data are medium-tier sessions with the RT exclusions above (accuracy of at least `r ACCURACY_THRESHOLD`, correct words only, `r MIN_RT` to `r MAX_RT` ms, first word excluded). The model is a linear mixed model of RT (ms) on the current word's predictors, each scaled to SD 1. Each predictor interacts with age (centered, in years). There are by-session random intercepts and slopes for the three predictors, and a by-word random intercept.
+
+```{r big3-data}
+word_predictors <- read_csv(here("data_clean", "word_predictors.csv"), show_col_types = FALSE)
+big3_words <- rt_words |>
+  filter(session %in% session_tiers$session[session_tiers$medium]) |>
+  inner_join(word_predictors |> select(-word), by = c("topic", "sentence", "word_position")) |>
+  left_join(sessions |> select(session, age_months), by = "session") |>
+  mutate(surprisal_z = as.vector(scale(surprisal)),
+         frequency_z = as.vector(scale(zipf_frequency)),
+         length_z = as.vector(scale(length)),
+         age_c = (age_months - mean(age_months)) / 12)
+stopifnot(!anyNA(select(big3_words, surprisal_z, frequency_z, length_z, age_c)))
+```
+
+`r nrow(big3_words)` words from `r n_distinct(big3_words$session)` sessions.
+
+```{r big3-model, cache = TRUE, cache.extra = tools::md5sum(here("data_clean", c("maze.csv", "sessions.csv", "word_predictors.csv")))}
+# Takes about 5 minutes; cached until the chunk or its input files change.
+big3_model <- lme4::lmer(
+  rt ~ (surprisal_z + frequency_z + length_z) * age_c +
+    (1 + surprisal_z + frequency_z + length_z | session) + (1 | topic:sentence:word_position),
+  data = big3_words, REML = FALSE
+)
+stopifnot(!lme4::isSingular(big3_model))
+```
+
+```{r big3-results}
+broom.mixed::tidy(big3_model, effects = "fixed") |>
+  select(term, estimate, std.error, statistic) |>
+  mutate(across(where(is.numeric), ~ round(.x, 2))) |>
+  knitr::kable(caption = "Fixed effects (ms per SD of the predictor; age in years)")
+
+broom.mixed::tidy(big3_model, effects = "ran_pars") |>
+  filter(str_starts(term, "sd__")) |>
+  mutate(estimate = round(estimate, 1)) |>
+  select(group, term, estimate) |>
+  knitr::kable(caption = "Random-effect standard deviations (ms)")
+```
