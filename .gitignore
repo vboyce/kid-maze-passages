@@ -8,6 +8,7 @@ experiment/packaged/
 
 # Python
 __pycache__/
+.venv/
 *.pyc
 
 # Generated logs
@@ -28,3 +29,7 @@ Screenshot from *.png
 # Stale build output (superseded by chs_output/, built via build_chs.sh)
 deploy_experiment/
 experiment_0.1.0.zip
+
+# Rmarkdown build output
+analysis/*_cache/
+analysis/*_files/
