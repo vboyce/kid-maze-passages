@@ -1,0 +1,70 @@
+# Writes data_clean/model_data.csv: one row per word that the pre-registered
+# RT models use (see analysis/prereg_plan.md), with the word's predictors on
+# both the linear and the log scale.
+#
+# The rows are the RT words of analysis/study1_analysis.Rmd: the analysis
+# sessions, correct first selections, RT 100-5000 ms, first word of each
+# sentence dropped. The rules are in analysis/exclusions.R.
+#
+#   Rscript analysis/make_model_data.R
+
+library(tidyverse)
+library(here)
+source(here("analysis", "exclusions.R"))
+
+# Age split for goal D: children this old or older are in the older half.
+AGE_SPLIT_MONTHS <- 126  # 10.5 years
+
+sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
+maze <- read_csv(here("data_clean", "maze.csv"), show_col_types = FALSE)
+word_predictors <- read_csv(here("data_clean", "word_predictors.csv"), show_col_types = FALSE)
+
+passage_words <- maze |> filter(!is_practice)
+session_accuracy <- compute_session_accuracy(passage_words)
+exclusion_flags <- compute_exclusion_flags(sessions, session_accuracy)
+analysis_sessions <- select_analysis_sessions(exclusion_flags)
+rt_words <- select_analysis_words(passage_words, analysis_sessions) |>
+  select_rt_words()
+
+model_data <- rt_words |>
+  select(session, passage, topic, sentence, word_position, word, rt) |>
+  left_join(word_predictors |> select(topic, sentence, word_position, predictor_word = word,
+                                      length, zipf_frequency, surprisal),
+            by = c("topic", "sentence", "word_position")) |>
+  left_join(sessions |> select(session, child, age_months), by = "session") |>
+  mutate(
+    # predictors on the linear scale (the files have the log scale, except length)
+    probability = 2^(-surprisal),
+    frequency_per_billion = 10^zipf_frequency,
+    log_length = log(length),
+    age_half = if_else(age_months >= AGE_SPLIT_MONTHS, "older", "younger")
+  ) |>
+  select(child, session, age_months, age_half, story = topic, passage, sentence, word_position,
+         word, rt, surprisal, probability, zipf_frequency, frequency_per_billion,
+         length, log_length)
+
+# Checks on the output. Every row must be a word the RT analyses use, with
+# all its predictors; any surprise here should stop the script.
+stopifnot(
+  # every word got its own predictors (the join keys line up with the words)
+  identical(model_data$word, rt_words$word),
+  identical(word_predictors$word[match(paste(model_data$story, model_data$sentence, model_data$word_position),
+                                       paste(word_predictors$topic, word_predictors$sentence,
+                                             word_predictors$word_position))],
+            model_data$word),
+  !anyNA(model_data),
+  setequal(unique(model_data$session), analysis_sessions),
+  # one session per child, so child and session are interchangeable here
+  n_distinct(model_data$child) == n_distinct(model_data$session),
+  all(model_data$rt >= MIN_RT & model_data$rt <= MAX_RT),
+  all(model_data$word_position > 1),
+  setequal(unique(model_data$story), c("dinosaurs", "whales")),
+  all(model_data$probability > 0 & model_data$probability <= 1),
+  all(model_data$frequency_per_billion > 0),
+  all(model_data$length >= 1)
+)
+
+write_csv(model_data, here("data_clean", "model_data.csv"))
+message("Wrote ", nrow(model_data), " words from ", n_distinct(model_data$session),
+        " sessions (", sum(model_data$age_half == "older"), " words in the older half) to ",
+        "data_clean/model_data.csv")

@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# Runs the project's unit test suites: the jspsych experiment's vitest tests
-# and the R analysis scripts' testthat tests.
+# Runs the project's unit test suite: the jspsych experiment's vitest tests.
+# (The R import script checks itself with inline stopifnot()s as it runs.)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 trap 'rc=$?; command -v prove_it >/dev/null 2>&1 && prove_it record --name fast-tests --result $rc' EXIT
 
 echo "== experiment (vitest) =="
 (cd experiment && npm test -- run)
-
-echo "== analysis (testthat) =="
-Rscript -e 'testthat::test_dir("analysis/tests/testthat")'

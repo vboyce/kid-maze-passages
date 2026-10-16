@@ -1,0 +1,203 @@
+# Fits the pre-registered brms models described in analysis/prereg_plan.md and
+# saves each fit to analysis/models/<set>/<name>.rds.
+#
+#   Rscript analysis/fit_prereg_models.R test          # goal B + two goal C models on
+#                                                      # TEST_N_CHILDREN children, with
+#                                                      # timing and LOO memory checks
+#   Rscript analysis/fit_prereg_models.R list          # print the names of the full models
+#   Rscript analysis/fit_prereg_models.R model <name>  # fit one full model (one cluster job)
+#
+# The full models are fit on Engaging, one job per model; see analysis/cluster/.
+# Each goal C fit has its PSIS-LOO stored in the saved .rds (fit$criteria$loo),
+# for loo_compare() across the 16 models.
+#
+# Reads data_clean/model_data.csv (written by analysis/make_model_data.R).
+# brms refits a saved model only if its data, formula, or priors changed
+# (file_refit = "on_change"), so rerunning is cheap.
+
+# Individual tidyverse packages, not the meta-package, which doesn't install on
+# Engaging (see the r-hpc-env skill).
+library(dplyr)
+library(tidyr)
+library(readr)
+library(purrr)
+library(stringr)
+library(here)
+library(brms)
+
+options(brms.backend = "cmdstanr")
+
+TEST_N_CHILDREN <- 20
+TEST_SEED <- 2026
+CHAINS <- 4
+ITER <- 2000  # including WARMUP, as in Haller et al. (2026)
+WARMUP <- 1000
+THREADS_PER_CHAIN <- 4  # 4 chains x 4 threads = 16 cores
+
+PREDICTOR_COLUMNS <- c("surprisal", "probability", "zipf_frequency", "frequency_per_billion",
+                       "length", "log_length")
+
+# Priors (prereg_plan.md, F4). Lognormal: Haller et al. (2026) Table 5, except
+# that the intercept is centered on log(1100 ms) instead of log(400 ms).
+# Gaussian: Boyce & Levy (2023) NS-Maze, plus a prior on sigma.
+LOGNORMAL_PRIORS <- c(
+  prior(normal(7, 1), class = Intercept),
+  prior(normal(0, 1), class = b),
+  prior(exponential(2), class = sd),
+  prior(lkj(2), class = cor),
+  prior(exponential(2), class = sigma)
+)
+GAUSSIAN_PRIORS <- c(
+  prior(normal(1000, 1000), class = Intercept),
+  prior(normal(0, 500), class = b),
+  prior(normal(0, 500), class = sd),
+  prior(lkj(1), class = cor),
+  set_prior(str_c("exponential(", 1 / 600, ")"), class = "sigma")
+)
+
+read_model_data <- function() {
+  model_data <- read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)
+  stopifnot(!anyNA(model_data), all(PREDICTOR_COLUMNS %in% names(model_data)))
+  model_data |>
+    # z-score every predictor over the full data, so test fits use the same scaling
+    mutate(across(all_of(PREDICTOR_COLUMNS), \(x) as.vector(scale(x)), .names = "{.col}_z"),
+           story = factor(story, levels = c("dinosaurs", "whales")))
+}
+
+# Goal B: Haller et al. (2026) Eq. 5, with the two stories as the two "sessions".
+# Each child gets an intercept and a slope per predictor for each story, all
+# in one covariance matrix; the story-to-story correlations are the reliabilities.
+goal_b_formula <- bf(
+  rt ~ 1 + story + length_z + zipf_frequency_z + surprisal_z +
+    (0 + story + story:length_z + story:zipf_frequency_z + story:surprisal_z | child)
+)
+
+# Goal C: one model per combination of RT scale and predictor scales (2 x 2^3).
+# The "log" scale of each predictor is the one already in the data files.
+goal_c_specs <- expand_grid(
+  rt_scale = c("linear", "log"),
+  predictability = c("probability", "surprisal"),
+  frequency = c("frequency_per_billion", "zipf_frequency"),
+  length = c("length", "log_length")
+) |>
+  mutate(
+    name = str_c("c_rt-", rt_scale,
+                 "_pred-", if_else(predictability == "surprisal", "log", "linear"),
+                 "_freq-", if_else(frequency == "zipf_frequency", "log", "linear"),
+                 "_len-", if_else(length == "log_length", "log", "linear"))
+  )
+stopifnot(nrow(goal_c_specs) == 16, !anyDuplicated(goal_c_specs$name))
+
+goal_c_formula <- function(predictability, frequency, length) {
+  predictors <- str_c(c(predictability, frequency, length), "_z")
+  bf(as.formula(str_c(
+    "rt ~ 1 + ", str_flatten(predictors, " + "),
+    " + (1 + ", str_flatten(predictors, " + "), " | child)"
+  )))
+}
+
+fit_model <- function(name, formula, rt_scale, data, set) {
+  dir.create(here("analysis", "models", set), recursive = TRUE, showWarnings = FALSE)
+  start <- Sys.time()
+  fit <- brm(
+    formula, data = data,
+    family = if (rt_scale == "log") lognormal() else gaussian(),
+    prior = if (rt_scale == "log") LOGNORMAL_PRIORS else GAUSSIAN_PRIORS,
+    chains = CHAINS, cores = CHAINS, iter = ITER, warmup = WARMUP,
+    threads = threading(THREADS_PER_CHAIN), seed = TEST_SEED,
+    file = here("analysis", "models", set, name), file_refit = "on_change"
+  )
+  minutes <- as.numeric(difftime(Sys.time(), start, units = "mins"))
+  max_rhat <- max(rhat(fit), na.rm = TRUE)
+  n_divergent <- sum(nuts_params(fit) |> filter(Parameter == "divergent__") |> pull(Value))
+  message(sprintf("%s: %.1f min (near 0 if loaded from a saved fit), max R-hat %.3f, %d divergent transitions",
+                  name, minutes, max_rhat, n_divergent))
+  fit
+}
+
+GOAL_B_NAME <- "b_two_task"
+
+run_goal_b <- function(data, set) {
+  fit_model(GOAL_B_NAME, goal_b_formula, rt_scale = "log", data = data, set = set)
+}
+
+run_goal_c <- function(data, set, specs = goal_c_specs) {
+  pmap(specs, \(rt_scale, predictability, frequency, length, name) {
+    fit_model(name, goal_c_formula(predictability, frequency, length), rt_scale, data, set)
+  })
+}
+
+# Adds PSIS-LOO to a fit and saves it back into the fit's .rds file. brms skips
+# this if the saved fit already has its LOO.
+add_loo <- function(fit) {
+  start <- Sys.time()
+  fit <- add_criterion(fit, "loo")
+  loo_result <- fit$criteria$loo
+  minutes <- as.numeric(difftime(Sys.time(), start, units = "mins"))
+  message(sprintf("LOO: %.1f min (near 0 if already saved); elpd_loo %.1f (SE %.1f); %d observations with Pareto k > 0.7",
+                  minutes, loo_result$estimates["elpd_loo", "Estimate"],
+                  loo_result$estimates["elpd_loo", "SE"],
+                  sum(loo_result$diagnostics$pareto_k > 0.7)))
+  fit
+}
+
+full_model_names <- c(GOAL_B_NAME, goal_c_specs$name)
+
+fit_one_full_model <- function(name, data) {
+  if (name == GOAL_B_NAME) {
+    run_goal_b(data, set = "full")
+  } else if (name %in% goal_c_specs$name) {
+    fit <- run_goal_c(data, set = "full", specs = goal_c_specs |> filter(name == !!name))[[1]]
+    add_loo(fit)
+  } else {
+    stop("Unknown model '", name, "'. Valid names:\n", str_flatten(full_model_names, "\n"))
+  }
+}
+
+# Times PSIS-LOO on one fit and reports the size of its pointwise
+# log-likelihood matrix, to decide whether full-data LOO is feasible.
+check_loo <- function(fit, n_full_rows) {
+  start <- Sys.time()
+  loo_result <- loo(fit)
+  minutes <- as.numeric(difftime(Sys.time(), start, units = "mins"))
+  n_draws <- ndraws(fit)
+  gb_here <- n_draws * nobs(fit) * 8 / 1e9
+  gb_full <- n_draws * n_full_rows * 8 / 1e9
+  message(sprintf(paste0("LOO: %.1f min; log-lik matrix %.2f GB here, about %.1f GB on the full data; ",
+                         "%d observations with Pareto k > 0.7"),
+                  minutes, gb_here, gb_full, sum(loo_result$diagnostics$pareto_k > 0.7)))
+  loo_result
+}
+
+main <- function(which, model_name = NULL) {
+  if (which == "list") {
+    writeLines(full_model_names)
+    return(invisible())
+  }
+  model_data <- read_model_data()
+  if (which == "test") {
+    set.seed(TEST_SEED)
+    test_children <- sample(unique(model_data$child), TEST_N_CHILDREN)
+    test_data <- model_data |> filter(child %in% test_children)
+    message("Test data: ", nrow(test_data), " words from ", n_distinct(test_data$child), " children")
+    run_goal_b(test_data, set = "test")
+    # one model of each RT scale, both with all predictors on the log scale
+    run_goal_c(test_data, set = "test",
+               specs = goal_c_specs |> filter(predictability == "surprisal",
+                                              frequency == "zipf_frequency",
+                                              length == "log_length"))
+    check_loo(readRDS(here("analysis", "models", "test", "c_rt-log_pred-log_freq-log_len-log.rds")),
+              n_full_rows = nrow(model_data))
+  } else if (which == "model") {
+    message("Full data: ", nrow(model_data), " words from ", n_distinct(model_data$child), " children")
+    fit_one_full_model(model_name, model_data)
+  } else {
+    stop("Unknown argument '", which, "'; use test, list, or model <name>.")
+  }
+}
+
+args <- commandArgs(trailingOnly = TRUE)
+usage <- "Usage: Rscript analysis/fit_prereg_models.R test | list | model <name>"
+if (length(args) == 0 || length(args) > 2) stop(usage)
+if ((args[1] == "model") != (length(args) == 2)) stop(usage)
+main(args[1], model_name = if (length(args) == 2) args[2] else NULL)

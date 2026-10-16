@@ -33,3 +33,6 @@ experiment_0.1.0.zip
 # Rmarkdown build output
 analysis/*_cache/
 analysis/*_files/
+
+# brms fits (large; rebuilt by analysis/fit_prereg_models.R)
+analysis/models/

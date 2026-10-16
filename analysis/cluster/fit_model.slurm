@@ -1,0 +1,24 @@
+#!/bin/bash
+# Fit one pre-registered model on Engaging (4 chains x 4 threads). Submit from
+# the repo root on the cluster:
+#   sbatch analysis/cluster/fit_model.slurm <name>
+#   sbatch analysis/cluster/fit_model.slurm b_two_task
+# Names: Rscript analysis/fit_prereg_models.R list. To submit all of them, use
+# analysis/cluster/submit_all.sh.
+#SBATCH --job-name=kid-maze-fit
+#SBATCH --partition=ou_bcs_normal
+#SBATCH --account=mit_general
+#SBATCH --time=24:00:00
+#SBATCH --cpus-per-task=16
+# Memory: full-data LOO needs a ~2.7 GB log-likelihood matrix, plus copies.
+#SBATCH --mem=32G
+#SBATCH --output=analysis/cluster/logs/fit_%x_%j.out
+
+set -eo pipefail
+if [ "$#" -ne 1 ]; then
+  echo "Usage: sbatch analysis/cluster/fit_model.slurm <name>" >&2
+  exit 1
+fi
+source analysis/cluster/env.sh
+echo "Fitting: $1"
+Rscript analysis/fit_prereg_models.R model "$1"
