@@ -19,18 +19,29 @@ Every study 1 family came through CHS. The open question is how they joined CHS 
 
 ## General CHS population
 
-There are no current figures for the whole pool. The most recent published numbers are for samples drawn from it:
+There are no published figures for the whole pool, and no published time series of its demographics. That covers year by year, before vs. after COVID, and before vs. after the 2023 CHS relaunch. The sources checked were the NSF award records for Lookit (1429216, 1823919, 2209756), all 35 messages in the lookit-research mailing list, the CHS and Lookit FAQs, and the papers in the comparison section below.
 
-| source | sample | race | income |
-|---|---|---|---|
-| Scott & Schulz, Lookit Part 1 (2017) | early Lookit accounts | "close to census" | half under \$50k, 73% under \$75k |
-| a 2021 Frontiers study recruited on Lookit (doi:10.3389/fpsyg.2021.731404) | one study's participants | 75% White | median \$110k |
-| our study 1 | 185 families | 69% White family member | median in the \$100k band |
+**Pool size:**
+- An NSF outcomes report (Dec 2022) says Lookit launched publicly in June 2020. In the year before Nov 2022, it ran over 11,000 sessions with over 2,900 unique children.
+- The May 2023 relaunch email said about 10,000 families were on the platform.
+- A July 2026 mailing-list message said over 17,000.
 
-- I took the 2017 and 2021 figures from search-result summaries and didn't read the papers. Check them before citing.
-- The 2017 paper also reported 21 home languages besides English, 9% multilingual families, and that reaching parents without a high-school diploma would need extra outreach.
-- A 2023 CHS relaunch announcement gave the pool as about 10,000 families.
-- Taken at face value, our families look like the 2021 sample, not the early Lookit one. The pool may have become more affluent as it grew, but that rests on two data points.
+**The early "roughly representative" result doesn't describe today's pool.** Scott & Schulz (2017, Lookit Part 1) recruited through Amazon Mechanical Turk and paid \$3–5 per session; I checked this in the paper's text. Their sample:
+- 50% had incomes under \$50k and 73% under \$75k (N = 552).
+- Child race (N = 550 giving a race): 80% White, 9.2% Hispanic, 7.1% Black, 1.6% Asian, against the 2014 census figures of 77.4%, 17.4%, 13.2% and 5.4%.
+- 9% were multilingual.
+
+Recent CHS samples, recruited from the platform's own pool, are much higher-income and much more Asian (see the comparison section below).
+
+**Snapshots on Lookit over time:**
+- **Within-study snapshots:** Lapidow et al. (2021), three experiments with 2–5-year-olds, reported White shares and median incomes falling and rising between Nov 2020 and Apr 2021:
+  - Nov–Dec 2020: 75% White, median \$110k;
+  - Feb–Apr 2021: 66%, \$130k;
+  - Apr 2021: 61%, \$100k.
+
+  These are different studies, so this isn't a clean trend.
+- **A lab pool through COVID (Cornell's in-person lab, not CHS):** Liu et al. (2021) found the share of parents with a graduate degree went from 66% before COVID to 84% at the April 2020 move online, then back to 69% by April 2021 after community outreach.
+- **A real time series** would have to come from the CHS team. Note that the CHS terms restrict publishing demographics that can be linked to video.
 
 ## What demographics we have
 
@@ -77,6 +88,72 @@ Each family counts once, using the snapshot from its first response.
   | unspecified email | 4% |
   | other | 2% |
   | blank or unclear | 23% |
+
+## Compared with the US, Cambridge, and other child samples
+
+**Our families, in census-style categories.** These are the 175 US families: 174 answered race, 171 education, and 149 income.
+- Race/ethnicity is coded as Hispanic (any race), otherwise a single race alone, otherwise "two or more". MENA is counted as White, as the census does.
+- Our question asks about anyone in the child's immediate family, not the child, so this is only approximately comparable.
+
+**Population benchmarks:**
+- **Sources:** Census population estimates (Vintage 2025), the 2020 Census, the ACS 2020–24 5-year estimates, and NCES Digest tables.
+- **How they were computed:** a research agent computed the percentages from Census bulk files. I independently recomputed the US 8–12 race shares from the same Census file and they matched.
+- **Universes:** these differ by row, as noted in the table.
+
+| | our US families | US children | Cambridge children | Middlesex County children |
+|---|---|---|---|---|
+| Hispanic (any race) | 12% | 26.5% (ages 8–12, 2025) | 13.8% (ages 5–14, 2020 Census) | 13.1% (5–14, 2020) |
+| White alone, non-Hispanic | 52% | 47.0% | 41.4% | 56.0% |
+| Black alone, non-Hispanic | 5% | 13.5% | 19.1% | 5.8% |
+| Asian alone, non-Hispanic | 18% | 6.0% | 12.2% | 13.5% |
+| Two or more / other, non-Hispanic | 13% | 7.1% | 13.5% | 11.7% |
+| Parent education: bachelor's or higher | 89% | 46.2% (children 5–17; highest of any related adult in the household, 2022) | not found (all adults 25+: 80.8%) | not found (adults 25+: 59.5%) |
+| Parent education: graduate or professional degree | 47% | 22.3% | not found (adults 25+: 51.2%) | not found (adults 25+: 30.5%) |
+| Income: median | \$100k band | \$98,766 (families with own children under 18, ACS 2020–24) | \$177,654 (±\$19,713) | \$184,940 |
+| Income under \$50k | 18% | 25.2% | 20.1% | 13.2% |
+| Income \$200k or more | 18% | 18.5% | 45.2% | 46.3% |
+| Single parent/guardian | 8% | 24.7% (female or male householder, no spouse or partner; under 18, ACS 2020–24); 25.0% one parent (students 5–17, NCES 2019) | 20.9% (female or male householder, no spouse or partner; under 18) | 16.5% (same) |
+| Area: urban / suburban / rural | 24 / 64 / 12% | city 29.7 / suburb 38.9 / town 10.8 / rural 20.3% (public-school enrollment by school locale, 2022) | — | — |
+
+**Against US children,** our families are:
+- much more educated (89% vs. 46% bachelor's or higher);
+- more Asian (18% vs. 6%);
+- less Black (5% vs. 13.5%) and less Hispanic (12% vs. 26.5%);
+- about the same on median income and on the share over \$200k, with somewhat fewer under \$50k.
+
+**Against Cambridge,** our families have similar Hispanic and Asian shares, far fewer Black families (5% vs. 19%), and much lower incomes. So the sample doesn't look local; it's a national, online, highly educated sample.
+
+**Caveats on the benchmarks:**
+- "Two or more races" isn't comparable across census sources. The ACS counts many Hispanic and "some other race" respondents as two or more races (18.9% of US children in the ACS, vs. 6.1% in the population estimates). The mutually exclusive figures above are from the population estimates (US) and the 2020 Census (Cambridge and Middlesex).
+- The age ranges vary by row (8–12, 5–14, 5–17, under 18).
+- Cambridge ACS estimates have large margins of error.
+- No parent-education figure was found for Cambridge or Middlesex; the adults-25+ figures stand in for it and overstate parents' education.
+- Income is per family, not per child.
+- Locale is public-school enrollment, not where children live.
+
+**Other samples of children.** A research agent opened about 33 papers in full text. All figures below were read in the source, and I spot-checked two of them myself (Stein & Pollak; Lookit Part 1). Race percentages are of children or families, as each paper reports them; several papers allow more than one race, as ours does.
+
+| sample | route | ages | race/ethnicity | parent education | income |
+|---|---|---|---|---|---|
+| **our study 1** (185 families) | CHS | 8–12 | 69% White, 29% Asian, 12% Hispanic, 10% Black (any family member) | 47% graduate or professional degree | median \$100k band |
+| Asaba et al. 2025, *Open Mind* (N=150) | CHS | 4–8 | 84 White, 24 Asian, 11 Hispanic, 1 Black, 24 multiracial (counts) | — | — |
+| Grigoreva Crean & Tasimi 2025, *Open Mind*, Study 1a (N=95) | CHS (Zoom) | 6–9 | 63% White, 31% Asian, 11% Hispanic, 3% Black | — | — |
+| Stein & Pollak 2026, *Dev Sci* (N=180) | CHS (2024) | 5–10 | 55% White, 17% Asian, 4% Hispanic, 19% multiracial | 49% advanced degree, 34% bachelor's | — |
+| Zhang, Asaba & Leonard 2026, *Commun Psychol* (N=145–207) | CHS | 5–7 | majority White; e.g. Exp 1b: 116 White, 25 Asian, 22 Hispanic, 14 Black of 207 | mean 18.1 years of education | median \$90–100k |
+| Cracknell et al. 2026, *Dev Sci* (N=64–96) | CHS | 5–7 | 41–65% White, 22–33% Asian, 2–5% Hispanic | 98–100% college degree or higher | mean \$100–117k |
+| Rhodes et al. 2020, *J Cogn Dev* (N=1,021) | NYU online lab database | 3–13 | 73% White, 6% Asian, 5% Black, 4% Latinx, 11% multiracial | "most" bachelor's or higher | — |
+| Liu et al. 2021, *Front Psychol* | Cornell lab pool, before COVID | children | 77% White | 66% graduate degree | 51% over \$100k |
+| Ovans et al. 2025, *Open Mind* (N=356) | 3 lab databases plus community partners (Zoom) | 21 mo–10 y | 59% White, 12% Black, 5.5% Hispanic, 5% Asian | — | 9.6% below poverty |
+| PING / NIH Toolbox, Akshoomoff et al. 2014 (N=1,020) | community postings in 8 metro areas | 3–21 | 53% White, 13% Black, 10% Asian; 23% Hispanic | 34% professional degree | 39% \$100k or more |
+| ABCD, Heeringa & Berglund 2020 (N=11,874) | probability sample of schools | 9–10 | 52% NH White, 15% NH Black, 20% Hispanic (vs. ACS 52 / 13 / 24) | — | 11% \$200k or more (vs. ACS 7%) |
+
+**What the comparison shows:**
+- **Our sample is typical of recent CHS school-age samples.** Those report 41–84% White, 16–33% Asian (vs. about 6% of US children), 2–11% Hispanic, and mostly 1–9% Black. Incomes center around \$90–117k, and roughly half of parents have advanced degrees. Our Hispanic (12%) and Black (10%) shares are at or above the top of the published CHS range.
+- **University lab pools are similarly skewed on education and income,** but less Asian than CHS (NYU 6%).
+- **Community and school-based recruitment** (PING, ABCD, multi-lab community partners) comes much closer to US race/ethnicity. Even ABCD, with probability sampling of schools, has too few low-income families.
+- **Reviews of the field** (Bornstein et al. 2013; Nielsen et al. 2017; Singh et al. 2023) find that most samples are convenience samples, race is often not reported, and samples are mostly White.
+
+**Not found:** school-age in-lab samples from MIT, Harvard, Stanford, Yale or UW with demographics in the text. NYU and Cornell are the closest lab-pool examples.
 
 ## Kept vs. not kept
 
@@ -156,3 +233,26 @@ The last two groups together are "not kept" (33).
 - [Frontiers in Psychology 2021, doi:10.3389/fpsyg.2021.731404](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2021.731404/full)
 - [Bacon, Weaver & Saffran (2021), cites Scott & Schulz](https://pmc.ncbi.nlm.nih.gov/articles/PMC8497712)
 - [lookit-api source](https://github.com/lookit/lookit-api): `accounts/models.py`, `accounts/forms.py`, `exp/views/responses_data.py`
+
+**Population benchmarks.** The percentages are computed from these bulk files and tables:
+- [Census population estimates, Vintage 2025, national by age/race/Hispanic origin](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/national/asrh/nc-est2025-alldata-r-file12.csv)
+- [Vintage 2025, Massachusetts counties](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/counties/asrh/cc-est2025-alldata-25.csv)
+- [2020 Census DHC, Massachusetts](https://www2.census.gov/programs-surveys/decennial/2020/data/demographic-and-housing-characteristics-file/Massachusetts/ma2020.dhc.zip), tables P12 and P12H–P12O
+- ACS 2020–24 5-year summary files, tables B01001 (with H, I, B, D, G), B15003, B19125, B19131, B17020, B09005 and B16007 ([file pattern](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/))
+- NCES Digest tables [104.70](https://nces.ed.gov/programs/digest/d23/tables/dt23_104.70.asp) (parent education), [102.90](https://nces.ed.gov/programs/digest/d22/tables/dt22_102.90.asp) (family structure and parent education, 2019) and [214.40](https://nces.ed.gov/programs/digest/d23/tables/dt23_214.40.asp) (enrollment by locale)
+
+**Other child samples and reviews:**
+- Asaba, Wu, Carrillo & Gweon (2025), *Open Mind*, [doi:10.1162/opmi.a.2](https://doi.org/10.1162/opmi.a.2)
+- Grigoreva Crean & Tasimi (2025), *Open Mind*, [doi:10.1162/opmi.a.37](https://doi.org/10.1162/opmi.a.37)
+- Stein & Pollak (2026), *Developmental Science*, [doi:10.1111/desc.70167](https://doi.org/10.1111/desc.70167)
+- Zhang, Asaba & Leonard (2026), *Communications Psychology*, [doi:10.1038/s44271-026-00459-y](https://doi.org/10.1038/s44271-026-00459-y)
+- Cracknell et al. (2026), *Developmental Science*, [doi:10.1111/desc.70124](https://doi.org/10.1111/desc.70124)
+- Rhodes et al. (2020), *Journal of Cognition and Development*, [doi:10.1080/15248372.2020.1797751](https://doi.org/10.1080/15248372.2020.1797751)
+- Lapidow, Tandon, Goddu & Walker (2021), *Frontiers in Psychology* 12:731404, [doi:10.3389/fpsyg.2021.731404](https://doi.org/10.3389/fpsyg.2021.731404)
+- Liu et al. (2021), *Frontiers in Psychology* 12:715914, [doi:10.3389/fpsyg.2021.715914](https://doi.org/10.3389/fpsyg.2021.715914)
+- Ovans et al. (2025), *Open Mind*, [doi:10.1162/opmi.a.16](https://doi.org/10.1162/opmi.a.16)
+- Akshoomoff et al. (2014), *Neuropsychology*, [doi:10.1037/neu0000001](https://doi.org/10.1037/neu0000001)
+- Heeringa & Berglund (2020), bioRxiv, [doi:10.1101/2020.02.10.942011](https://doi.org/10.1101/2020.02.10.942011)
+- Bornstein, Jager & Putnick (2013), *Developmental Review*; Nielsen, Haun, Kärtner & Legare (2017), *JECP*; Singh, Cristia, Karasik, Rajendra & Oakes (2023), *Infancy*, [doi:10.1111/infa.12545](https://doi.org/10.1111/infa.12545) (figures checked in the 2021 preprint only)
+- Scott, Chu & Schulz (2017), Lookit (Part 2), *Open Mind*, [doi:10.1162/OPMI_a_00001](https://doi.org/10.1162/OPMI_a_00001)
+- NSF award 1823919 outcomes report (Lookit), and the [lookit-research mailing list archive](https://mailman.mit.edu/pipermail/lookit-research/)
