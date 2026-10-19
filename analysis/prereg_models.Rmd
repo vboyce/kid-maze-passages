@@ -1,0 +1,511 @@
+---
+title: "Pre-registered models: goals B and C"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+<!--
+Reports the brms fits made by analysis/fit_prereg_models.R on Engaging, from
+the per-fit summaries made by analysis/summarise_prereg_fits.R (the fits
+themselves take ~15 min to summarise). Run that first:
+  Rscript analysis/summarise_prereg_fits.R
+  Rscript -e 'rmarkdown::render("analysis/prereg_models.Rmd")'
+Stops if a summary is missing, or is stale: its fit file in analysis/models/full/,
+data_clean/model_data.csv, or the word bins (analysis/prereg_bins.R) changed
+since it was made.
+Plan, decisions and deviations: analysis/prereg_plan.md.
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(here)
+library(posterior)
+library(loo)
+library(knitr)
+source(here("analysis", "prereg_bins.R"))
+# Panels in the order predictability, frequency, length.
+BINNED_PREDICTORS <- BINNED_PREDICTORS |> mutate(x_label = fct_inorder(x_label))
+
+theme_set(theme_minimal(base_size = 12) +
+            theme(panel.grid.minor = element_blank(), panel.spacing.x = unit(1.5, "lines")))
+OBSERVED_COLOR <- "#0b0b0b"
+# Categorical palette (dataviz reference palette, slots 1-4, checked with its validator).
+SERIES_COLORS <- c("#2a78d6", "#eb6834", "#1baf7a", "#eda100")
+SCALE_COLORS <- c(linear = "#2a78d6", log = "#eb6834")
+
+FIT_DIR <- here("analysis", "models", "full")
+SUMMARY_DIR <- here("analysis", "models", "full_summaries")
+
+DATA_FILE <- here("data_clean", "model_data.csv")
+model_data <- read_csv(DATA_FILE, show_col_types = FALSE)
+stopifnot(!anyNA(model_data))
+word_bins <- make_word_bins(model_data)
+```
+
+```{r model-names}
+GOAL_B_NAME <- "b_two_task"
+goal_c_specs <- tibble(name = str_remove(list.files(FIT_DIR, pattern = "^c_.*\\.rds$"), "\\.rds$")) |>
+  extract(name, into = c("rt_scale", "pred_scale", "freq_scale", "len_scale"),
+          regex = "^c_rt-(linear|log)_pred-(linear|log)_freq-(linear|log)_len-(linear|log)$",
+          remove = FALSE)
+stopifnot(nrow(goal_c_specs) == 16, !anyNA(goal_c_specs),
+          nrow(distinct(goal_c_specs, rt_scale, pred_scale, freq_scale, len_scale)) == 16,
+          file.exists(file.path(FIT_DIR, str_c(GOAL_B_NAME, ".rds"))))
+
+RT_LABELS <- c(linear = "RT (Gaussian)", log = "log RT (lognormal)")
+PRED_LABELS <- c(linear = "probability", log = "surprisal")
+FREQ_LABELS <- c(linear = "frequency per billion", log = "Zipf frequency")
+LEN_LABELS <- c(linear = "length", log = "log length")
+
+goal_c_specs <- goal_c_specs |>
+  mutate(rt_label = factor(RT_LABELS[rt_scale], levels = RT_LABELS),
+         predictors_label = str_c(PRED_LABELS[pred_scale], ", ", FREQ_LABELS[freq_scale], ", ",
+                                  LEN_LABELS[len_scale]))
+```
+
+```{r load-summaries}
+# Reads one fit's summary, and stops if it is stale: made from another version
+# of the fit file, the data, or the word bins.
+read_summary <- function(name) {
+  summary_file <- file.path(SUMMARY_DIR, str_c(name, ".rds"))
+  if (!file.exists(summary_file)) {
+    stop(name, ": no summary in ", SUMMARY_DIR, ". Run Rscript analysis/summarise_prereg_fits.R")
+  }
+  fit_summary <- readRDS(summary_file)
+  provenance <- fit_summary$provenance
+  stale <- c(
+    fit = provenance$fit_md5 != unname(tools::md5sum(file.path(FIT_DIR, str_c(name, ".rds")))),
+    data = provenance$data_md5 != unname(tools::md5sum(DATA_FILE)),
+    bins = provenance$bins_hash != rlang::hash(word_bins)
+  )
+  if (any(stale)) {
+    stop(name, ": summary is stale (", str_flatten(names(stale)[stale], ", "),
+         " changed). Run Rscript analysis/summarise_prereg_fits.R")
+  }
+  fit_summary
+}
+
+goal_c <- map(set_names(goal_c_specs$name), read_summary)
+goal_b <- read_summary(GOAL_B_NAME)
+
+# Settings the summaries were made with (summarise_prereg_fits.R), the same for all.
+settings <- goal_b$provenance$settings
+stopifnot(map_lgl(goal_c, \(s) identical(s$provenance$settings, settings)))
+n_posterior_draws <- 4 * (settings$expected_iter - settings$expected_warmup)
+stopifnot(map_lgl(c(goal_c, list(goal_b)), \(s) nrow(s$draws) == n_posterior_draws))
+
+rt_density <- function(rt) {
+  d <- density(rt, from = settings$density_range[1], to = settings$density_range[2],
+               n = settings$n_density_points)
+  tibble(rt = d$x, density = d$y)
+}
+```
+
+```{r goal-b-reliability-draws}
+RELIABILITY_TERMS <- c(intercept = "", length = ":length_z",
+                       frequency = ":zipf_frequency_z", surprisal = ":surprisal_z")
+reliability_variables <- str_c("cor_child__storydinosaurs", RELIABILITY_TERMS,
+                               "__storywhales", RELIABILITY_TERMS)
+missing_variables <- setdiff(reliability_variables, variables(goal_b$draws))
+if (length(missing_variables) > 0) stop("Goal B draws lack ", str_flatten(missing_variables, ", "))
+goal_b_reliability <- goal_b$draws |>
+  subset_draws(variable = reliability_variables) |>
+  summarise_draws(Estimate = mean, Est.Error = sd,
+                  \(x) quantile2(x, probs = c(0.025, 0.975))) |>
+  rename(Q2.5 = q2.5, Q97.5 = q97.5) |>
+  mutate(term = factor(names(RELIABILITY_TERMS), levels = names(RELIABILITY_TERMS)))
+```
+
+# The data
+
+The models are fit to `data_clean/model_data.csv` (written by `analysis/make_model_data.R`): `r format(nrow(model_data), big.mark = ",")` correctly answered words from `r n_distinct(model_data$child)` children, after the exclusions in `analysis/exclusions.R`:
+
+- sessions that didn't finish both stories or had under 80% accuracy;
+- repeat sessions;
+- the first word of each sentence;
+- incorrectly answered words;
+- RTs under 100 ms or over 5000 ms.
+
+Words after a mistake in the same sentence are kept.
+
+# The models
+
+All models are brms models fit with CmdStan. Each has 4 chains of `r settings$expected_iter` iterations, including `r settings$expected_warmup` warmup, for `r format(n_posterior_draws, big.mark = ",")` posterior draws. That is 4× the length Haller et al. (2026) used. At their length, the full-data fits didn't converge (max R-hat up to 1.07), so this is a deviation (see `prereg_plan.md`).
+
+All predictors are z-scored over the full data after any transformation. So each population-level slope is the change in RT (ms, or log ms) per standard deviation of the predictor on the scale it enters the model.
+
+There are no by-word random effects and no spillover terms, following Haller et al. (decisions D9 and D10 in `prereg_plan.md`).
+
+## Goal B: reliability across the two stories
+
+This is Haller et al.'s (2026) Eq. 5 two-task model, with the two stories as the two "tasks". The family is lognormal. There is a population-level story effect (dinosaurs is the reference level) and population-level slopes for length, Zipf frequency and surprisal.
+
+Each child gets an intercept and a slope for each predictor *separately for each story*. All of these go in one covariance matrix. A predictor's reliability is the correlation between a child's dinosaur-story effect and their whale-story effect.
+
+```{r goal-b-formula, comment = ""}
+print(goal_b$formula)
+```
+
+## Goal C: functional form
+
+There are 16 models: 2 RT scales × 2 scales for each of the 3 predictors. Each model has population-level slopes for the three predictors, and by-child intercepts and slopes for all three, with correlations. For example, the all-log model is:
+
+```{r goal-c-formula, comment = ""}
+print(goal_c[["c_rt-log_pred-log_freq-log_len-log"]]$formula)
+```
+
+| variable | linear scale | log scale |
+|---|---|---|
+| RT | ms, Gaussian family | ms, lognormal family (a Gaussian on log RT) |
+| predictability | probability, $2^{-\text{surprisal}}$ | surprisal (bits, GPT-2 small) |
+| frequency | occurrences per billion words, $10^{\text{Zipf}}$ | Zipf frequency |
+| length | characters | log characters |
+
+The lognormal family's likelihood is a density over RT in ms, just like the Gaussian's. So the ELPDs of all 16 models are on the same scale and compare directly, with no Jacobian adjustment (decision D7).
+
+## Priors
+
+The priors are below, as read from the saved fits. All the lognormal models (goal B and 8 of the goal-C models) use the same priors. The lognormal priors are Haller et al.'s Table 5, except that the intercept is centered on log(1100 ms) rather than log(400 ms). The Gaussian priors are from Boyce & Levy (2023), plus the prior on $\sigma$.
+
+```{r priors}
+bind_rows(
+  goal_c[["c_rt-log_pred-log_freq-log_len-log"]]$priors |> mutate(family = "lognormal"),
+  goal_c[["c_rt-linear_pred-log_freq-log_len-log"]]$priors |> mutate(family = "Gaussian")
+) |>
+  select(family, class, prior) |>
+  kable()
+```
+
+# Convergence
+
+The table shows, for each fit, the worst R-hat and the lowest bulk and tail effective sample sizes, over all parameters (including the by-child effects). We decided on 2026-10-19 that this convergence is good enough (max R-hat ≤ 1.037).
+
+```{r convergence}
+convergence <- map_dfr(c(set_names(list(goal_b), GOAL_B_NAME), goal_c), "diagnostics", .id = "name")
+convergence |>
+  kable(digits = c(0, 3, 0, 0, 0, 0),
+        col.names = c("model", "max R-hat", "parameter with max R-hat", "min bulk ESS",
+                      "min tail ESS", "divergent transitions"))
+```
+
+# Goal B results
+
+## Reliability
+
+These are the posterior correlations between each child's effect in the dinosaur story and in the whale story. The intercept is overall speed; the other three are the predictors' slopes.
+
+```{r goal-b-reliability, fig.height = 2.8, fig.width = 7}
+goal_b_reliability |>
+  ggplot(aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = fct_rev(term))) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(color = SERIES_COLORS[1], linewidth = 0.8) +
+  scale_x_continuous(limits = c(-1, 1)) +
+  labs(x = "correlation between stories (posterior mean, 95% interval)", y = NULL)
+
+goal_b_reliability |>
+  select(term, Estimate, Est.Error, Q2.5, Q97.5) |>
+  kable(digits = 2, col.names = c("effect", "estimate", "SE", "2.5%", "97.5%"))
+```
+
+## Population-level effects and variability
+
+These are on the log-RT scale, for z-scored predictors.
+
+```{r goal-b-effects}
+goal_b$population |>
+  kable(digits = 3, col.names = c("term", "estimate", "SE", "2.5%", "97.5%"))
+goal_b$variance |>
+  kable(digits = 3, col.names = c("SD", "estimate", "SE", "2.5%", "97.5%"))
+```
+
+## Posterior predictions
+
+Each point is the observed mean RT of the words in a bin: deciles of surprisal and of frequency, and lengths of 1 to `r MAX_LENGTH_BIN`+ characters. The line and band are the model's mean expected RT for the same words: the posterior mean and 95% interval, over `r settings$n_epred_draws` draws. The expected RT includes each child's own effects, and for the lognormal family it is $e^{\mu + \sigma^2/2}$.
+
+```{r goal-b-binned, fig.height = 3.6, fig.width = 10}
+story_colors <- set_names(SERIES_COLORS[1:2], c("dinosaurs", "whales"))
+goal_b_observed <- word_bins |>
+  summarise(x = mean(x), observed = mean(rt), .by = c(role, bin, story))
+goal_b$binned |>
+  left_join(goal_b_observed, by = c("role", "bin", "story")) |>
+  left_join(BINNED_PREDICTORS, by = "role") |>
+  ggplot(aes(x = x, color = story, fill = story)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, color = NA) +
+  geom_line(aes(y = estimate), linewidth = 0.8) +
+  geom_point(aes(y = observed, shape = story), size = 2.5) +
+  facet_wrap(~ x_label, scales = "free_x", strip.position = "bottom") +
+  scale_color_manual(values = story_colors, aesthetics = c("color", "fill")) +
+  labs(x = NULL, y = "mean RT (ms)", color = "story", fill = "story", shape = "story") +
+  theme(strip.placement = "outside")
+```
+
+The observed RT distribution (black) against `r settings$n_yrep_draws` data sets simulated from the posterior (blue).
+
+```{r goal-b-density, fig.height = 3, fig.width = 7}
+observed_density <- rt_density(model_data$rt)
+goal_b$yrep_density |>
+  ggplot(aes(x = rt, y = density)) +
+  geom_line(aes(group = draw), color = SERIES_COLORS[1], alpha = 0.3, linewidth = 0.4) +
+  geom_line(data = observed_density, color = OBSERVED_COLOR, linewidth = 0.8) +
+  labs(x = "RT (ms)", y = "density")
+```
+
+# Goal C results
+
+## Population-level slopes
+
+Below are the posterior means and 95% intervals of the three slopes in each model. The units differ by RT scale: ms per SD for the Gaussian models, and log ms per SD for the lognormal models.
+
+Within a panel, the predictor's own scale is shown by color. The y axis lists all three predictor scales of the model. The sign of the predictability slope flips between probability (faster for more predictable words) and surprisal (slower for less predictable words). The same happens for frequency.
+
+```{r goal-c-slopes, fig.height = 8, fig.width = 11}
+PREDICTOR_ROLES <- c(probability = "predictability", surprisal = "predictability",
+                     frequency_per_billion = "frequency", zipf_frequency = "frequency",
+                     length = "length", log_length = "length")
+goal_c_population <- map_dfr(goal_c, "population", .id = "name") |>
+  left_join(goal_c_specs, by = "name") |>
+  mutate(variable = str_remove(term, "_z$"))
+stopifnot(all(goal_c_population$variable %in% c("Intercept", names(PREDICTOR_ROLES))))
+
+goal_c_slopes <- goal_c_population |>
+  filter(term != "Intercept") |>
+  mutate(role = factor(PREDICTOR_ROLES[variable], levels = BINNED_PREDICTORS$role),
+         own_scale = case_when(role == "predictability" ~ pred_scale,
+                               role == "frequency" ~ freq_scale,
+                               role == "length" ~ len_scale))
+goal_c_slopes |>
+  ggplot(aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = predictors_label, color = own_scale)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(size = 0.3, linewidth = 0.8) +
+  facet_wrap(~ rt_label + role, scales = "free_x", ncol = 3) +
+  scale_color_manual(values = SCALE_COLORS) +
+  labs(x = "slope per SD of predictor (posterior mean, 95% interval)", y = NULL,
+       color = "predictor's scale")
+```
+
+<details><summary>Table of all population-level effects</summary>
+
+```{r goal-c-population-table}
+goal_c_population |>
+  select(rt_label, predictors_label, term, Estimate, Est.Error, Q2.5, Q97.5) |>
+  arrange(rt_label, predictors_label) |>
+  kable(digits = 3, col.names = c("RT scale", "predictor scales", "term", "estimate", "SE",
+                                  "2.5%", "97.5%"))
+```
+
+</details>
+
+<details><summary>Table of all by-child SDs and residual SDs</summary>
+
+```{r goal-c-variance-table}
+map_dfr(goal_c, "variance", .id = "name") |>
+  left_join(goal_c_specs, by = "name") |>
+  select(rt_label, predictors_label, term, Estimate, Est.Error, Q2.5, Q97.5) |>
+  arrange(rt_label, predictors_label) |>
+  kable(digits = 3, col.names = c("RT scale", "predictor scales", "SD", "estimate", "SE",
+                                  "2.5%", "97.5%"))
+```
+
+</details>
+
+## Posterior predictions against the data
+
+These plots are binned like goal B's, but pool the two stories. Black points are the observed mean RTs, the same in every panel. Each line and band is one model's mean expected RT (posterior mean and 95% interval).
+
+The plots are split by RT scale (columns) and by the scale of the binned predictor (rows). That way, each panel shows how well a given functional form for that predictor tracks the data. The four lines in a panel are the four combinations of the other two predictors' scales.
+
+```{r goal-c-binned-setup}
+goal_c_observed <- word_bins |>
+  summarise(x = mean(x), observed = mean(rt), n_words = n(), .by = c(role, bin))
+goal_c_binned <- map_dfr(goal_c, "binned", .id = "name") |>
+  left_join(goal_c_specs, by = "name") |>
+  left_join(goal_c_observed, by = c("role", "bin"))
+
+plot_binned <- function(binned_role) {
+  x_label <- BINNED_PREDICTORS$x_label[BINNED_PREDICTORS$role == binned_role]
+  role_data <- goal_c_binned |>
+    filter(role == binned_role) |>
+    mutate(own_scale = case_when(role == "predictability" ~ PRED_LABELS[pred_scale],
+                                 role == "frequency" ~ FREQ_LABELS[freq_scale],
+                                 role == "length" ~ LEN_LABELS[len_scale]),
+           other_scales = case_when(
+             role == "predictability" ~ str_c(FREQ_LABELS[freq_scale], ", ", LEN_LABELS[len_scale]),
+             role == "frequency" ~ str_c(PRED_LABELS[pred_scale], ", ", LEN_LABELS[len_scale]),
+             role == "length" ~ str_c(PRED_LABELS[pred_scale], ", ", FREQ_LABELS[freq_scale])))
+  stopifnot(n_distinct(role_data$other_scales) == length(SERIES_COLORS))
+  role_data |>
+    ggplot(aes(x = x)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper, fill = other_scales), alpha = 0.15) +
+    geom_line(aes(y = estimate, color = other_scales, linetype = other_scales), linewidth = 0.7) +
+    geom_point(data = distinct(role_data, rt_label, own_scale, x, observed),
+               aes(y = observed), color = OBSERVED_COLOR, size = 2) +
+    facet_grid(own_scale ~ rt_label) +
+    scale_color_manual(values = SERIES_COLORS, aesthetics = c("color", "fill")) +
+    labs(x = x_label, y = "mean RT (ms)", color = "other predictors' scales",
+         fill = "other predictors' scales", linetype = "other predictors' scales") +
+    theme(legend.position = "bottom", legend.direction = "vertical")
+}
+```
+
+### Predictability
+
+```{r goal-c-binned-predictability, fig.height = 6.5, fig.width = 9}
+plot_binned("predictability")
+```
+
+### Frequency
+
+```{r goal-c-binned-frequency, fig.height = 6.5, fig.width = 9}
+plot_binned("frequency")
+```
+
+### Length
+
+```{r goal-c-binned-length, fig.height = 6.5, fig.width = 9}
+plot_binned("length")
+```
+
+### Misfit in every bin, all models
+
+This shows the same predictions as above, minus the observed mean. Points above zero mean the model predicts slower RTs than observed in that bin. Each line is one model, colored by the scale of the binned predictor.
+
+```{r goal-c-misfit, fig.height = 8, fig.width = 9}
+goal_c_binned |>
+  mutate(own_scale = case_when(role == "predictability" ~ pred_scale,
+                               role == "frequency" ~ freq_scale,
+                               role == "length" ~ len_scale),
+         role = factor(role, levels = BINNED_PREDICTORS$role)) |>
+  left_join(BINNED_PREDICTORS, by = "role") |>
+  ggplot(aes(x = x, y = estimate - observed, group = name, color = own_scale)) +
+  geom_hline(yintercept = 0, color = "grey50") +
+  geom_line(alpha = 0.7) +
+  geom_point(size = 1) +
+  facet_grid(rt_label ~ x_label, scales = "free_x", switch = "x") +
+  scale_color_manual(values = SCALE_COLORS) +
+  labs(x = NULL, y = "predicted − observed mean RT (ms)", color = "binned predictor's scale") +
+  theme(strip.placement = "outside")
+```
+
+## Predicted RT distributions
+
+The observed RT distribution (black) against `r settings$n_yrep_draws` simulated data sets from each model (colored). The Gaussian models put
+`r scales::percent(min(map_dbl(goal_c[goal_c_specs$name[goal_c_specs$rt_scale == "linear"]], "prop_negative")), accuracy = 0.1)`–`r scales::percent(max(map_dbl(goal_c[goal_c_specs$name[goal_c_specs$rt_scale == "linear"]], "prop_negative")), accuracy = 0.1)`
+of simulated RTs below 0 ms.
+
+```{r goal-c-density, fig.height = 11, fig.width = 10}
+map_dfr(goal_c, "yrep_density", .id = "name") |>
+  left_join(goal_c_specs, by = "name") |>
+  ggplot(aes(x = rt, y = density)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_line(aes(group = draw, color = rt_scale), alpha = 0.3, linewidth = 0.4) +
+  geom_line(data = observed_density, color = OBSERVED_COLOR, linewidth = 0.6) +
+  facet_wrap(~ rt_label + predictors_label, ncol = 4, labeller = label_wrap_gen(30)) +
+  scale_color_manual(values = SCALE_COLORS, labels = RT_LABELS) +
+  guides(color = guide_legend(override.aes = list(alpha = 1, linewidth = 1))) +
+  labs(x = "RT (ms)", y = "density", color = "model") +
+  theme(legend.position = "bottom", strip.text = element_text(size = 8))
+```
+
+## Model comparison (PSIS-LOO)
+
+PSIS-LOO was computed for each model on the full data, from all `r format(n_posterior_draws, big.mark = ",")` draws, with `brms::add_criterion(fit, "loo")`. It was saved in the fit. The Pareto-k diagnostics are below; a $k$ above 0.7 would make that observation's estimate unreliable.
+
+```{r loo-setup}
+goal_c_loos <- map(goal_c, "loo")
+pareto <- imap_dfr(goal_c_loos, \(l, name) tibble(
+  name = name,
+  max_pareto_k = max(l$diagnostics$pareto_k),
+  n_high_k = sum(l$diagnostics$pareto_k > 0.7)
+))
+loo_table <- loo_compare(goal_c_loos) |>
+  as_tibble(rownames = "name") |>
+  left_join(goal_c_specs, by = "name") |>
+  left_join(pareto, by = "name")
+best_model <- loo_table$name[1]
+```
+
+All 16 models are ranked below, against the best model (`r best_model`). Every model's highest Pareto $k$ is `r round(max(pareto$max_pareto_k), 2)` or lower, and `r sum(pareto$n_high_k)` observations in total have $k$ > 0.7.
+
+```{r loo-table}
+loo_table |>
+  select(rt_label, predictors_label, elpd_diff, se_diff, elpd_loo, se_elpd_loo, p_loo,
+         max_pareto_k, n_high_k) |>
+  # loo_compare()'s columns keep their own print format, so round them here.
+  mutate(across(c(elpd_diff, se_diff, elpd_loo, se_elpd_loo, p_loo), \(x) round(as.numeric(x), 1)),
+         max_pareto_k = round(max_pareto_k, 2)) |>
+  kable(col.names = c("RT scale", "predictor scales", "ELPD difference", "SE of difference",
+                      "ELPD", "SE", "p_loo", "max Pareto k", "observations with k > 0.7"))
+```
+
+The two RT scales are far apart, which hides the differences within each. So here each RT scale is ranked on its own, against its best model. The bars are ±2 SE of the difference.
+
+```{r loo-within-rt, fig.height = 5, fig.width = 9}
+loo_within_rt <- goal_c_specs |>
+  group_by(rt_scale) |>
+  group_modify(\(specs, key) loo_compare(goal_c_loos[specs$name]) |>
+                 as_tibble(rownames = "name")) |>
+  ungroup() |>
+  left_join(select(goal_c_specs, name, rt_label, predictors_label), by = "name")
+loo_within_rt |>
+  ggplot(aes(x = elpd_diff, xmin = elpd_diff - 2 * se_diff, xmax = elpd_diff + 2 * se_diff,
+             y = fct_reorder(predictors_label, elpd_diff))) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(color = SERIES_COLORS[1], size = 0.3, linewidth = 0.8) +
+  facet_wrap(~ rt_label, scales = "free") +
+  labs(x = "ELPD difference from the best model of that RT scale (±2 SE)", y = NULL)
+```
+
+### Log against linear scale, one variable at a time
+
+For each variable, these compare each model that has it on the log scale with the model that is identical except for that variable on the linear scale. That gives 8 matched pairs per variable.
+
+The difference is the log-scale model's ELPD minus the linear-scale model's, so positive favors the log scale. Its SE comes from the pointwise differences: $\sqrt{n}\,\mathrm{SD}$.
+
+```{r loo-pairs, fig.height = 7, fig.width = 10}
+SCALE_FACTORS <- tibble(
+  factor = c("rt_scale", "pred_scale", "freq_scale", "len_scale"),
+  name_part = c("rt-", "_pred-", "_freq-", "_len-"),
+  variable = c("RT", "predictability", "frequency", "length")
+)
+pointwise_elpd <- map(goal_c_loos, \(l) l$pointwise[, "elpd_loo"])
+loo_pairs <- pmap_dfr(SCALE_FACTORS, \(factor, name_part, variable) {
+  goal_c_specs |>
+    filter(.data[[factor]] == "log") |>
+    transmute(variable, log_name = name,
+              linear_name = str_replace(name, fixed(str_c(name_part, "log")),
+                                        str_c(name_part, "linear")))
+}) |>
+  mutate(differences = map2(log_name, linear_name,
+                            \(l, n) pointwise_elpd[[l]] - pointwise_elpd[[n]]),
+         elpd_diff = map_dbl(differences, sum),
+         se_diff = map_dbl(differences, \(d) sqrt(length(d)) * sd(d))) |>
+  select(-differences) |>
+  left_join(select(goal_c_specs, log_name = name, rt_label, predictors_label), by = "log_name")
+stopifnot(nrow(loo_pairs) == 32, all(loo_pairs$linear_name %in% goal_c_specs$name))
+
+loo_pairs |>
+  mutate(variable = factor(variable, levels = SCALE_FACTORS$variable),
+         pair = if_else(variable == "RT", predictors_label,
+                        str_c(rt_label, " | ", predictors_label))) |>
+  ggplot(aes(x = elpd_diff, xmin = elpd_diff - 2 * se_diff, xmax = elpd_diff + 2 * se_diff,
+             y = pair)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(color = SERIES_COLORS[1], size = 0.3, linewidth = 0.8) +
+  facet_wrap(~ variable, scales = "free", ncol = 2) +
+  labs(x = "ELPD(log scale) − ELPD(linear scale), ±2 SE", y = "log-scale model") +
+  theme(axis.text.y = element_text(size = 7))
+```
+
+<details><summary>Table of the matched pairs</summary>
+
+```{r loo-pairs-table}
+loo_pairs |>
+  select(variable, log_name, linear_name, elpd_diff, se_diff) |>
+  kable(digits = 1, col.names = c("variable", "log-scale model", "linear-scale model",
+                                  "ELPD difference", "SE"))
+```
+
+</details>

@@ -237,6 +237,8 @@ see paper-b for something that used engaging -- feel free to update the skill to
   - 14 of the 16 goal-C jobs were killed for running out of memory during PSIS-LOO, after their fits were saved. Only `c_rt-linear_pred-linear_freq-log_len-log` and `c_rt-linear_pred-log_freq-linear_len-linear` have LOO (both 0 Pareto k > 0.7), and both peaked at about 64 GB.
 - 2026-10-19: decided this convergence (max R-hat ≤ 1.037) is good enough; no further refitting. Job memory raised to 128 GB and all 17 jobs resubmitted so the 14 missing LOOs get computed. The saved fits load without resampling, and fits that already have LOO skip it.
   - Engaging's monthly maintenance (2026-10-20 00:00–21:00) blocked the 24 h jobs from starting, so their time limit was lowered to 4 h with `scontrol update` (jobs 26368696–26368716). `fit_model.slurm` still asks for 24 h, which a fresh fit needs.
+  - All 17 jobs finished (8–19 min per LOO, peak memory about 76 GB, one at 87 GB). All 16 goal-C fits now have LOO, with no Pareto k > 0.7. The fits were copied to `analysis/models/full/` locally.
+  - Report: `analysis/summarise_prereg_fits.R` summarises each fit once into `analysis/models/full_summaries/` (about 1 min per fit), and `analysis/prereg_models.Rmd` renders from the summaries (about 20 s). It describes the models and shows the convergence, goal-B reliabilities, goal-C slopes, binned posterior predictions against the observed means, simulated RT distributions, and LOO comparisons.
 
 ## Suggested order
 
