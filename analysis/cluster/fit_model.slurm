@@ -10,8 +10,9 @@
 #SBATCH --account=mit_general
 #SBATCH --time=24:00:00
 #SBATCH --cpus-per-task=16
-# Memory: full-data LOO needs a ~11 GB log-likelihood matrix (16000 draws), plus copies.
-#SBATCH --mem=64G
+# Memory: full-data LOO needs a ~11 GB log-likelihood matrix (16000 draws), plus
+# copies. At 64G, 14 of 16 goal-C jobs were killed during LOO (2026-10-16).
+#SBATCH --mem=128G
 #SBATCH --output=analysis/cluster/logs/fit_%x_%j.out
 
 set -eo pipefail

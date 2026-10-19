@@ -232,6 +232,11 @@ see paper-b for something that used engaging -- feel free to update the skill to
   - None converged well enough: max R-hat 1.016–1.070, min bulk ESS 56–118, min tail ESS 42–394. No divergences, and no Pareto k > 0.7 in any goal-C LOO. The worst parameter is usually `b_Intercept` (sometimes `sd_child__Intercept`), mixing slowly against the 167 child intercepts.
   - **Deviation:** refitting all 17 with 8000 iterations including 4000 warmup (4× Haller et al.'s). Job memory raised to 64 GB for the larger LOO matrix (about 11 GB). The old fits are in `analysis/models/full_2000iter/`.
   - Preliminary goal-C ELPDs from the old fits (not to be relied on): log RT beats linear RT by about 23,600 in every pairing, and surprisal beats probability by about 550 among log-RT models. The lognormal models' ELPD is on the ms scale, so it is directly comparable with the Gaussian models' (no Jacobian needed; D7).
+- 2026-10-16: refits on Engaging (8000 iterations, 4000 warmup, 64 GB).
+  - Sampling finished for all 17 (50–210 min each), and every fit is saved. Max R-hat 1.006–1.037 (9 of 17 above 1.01; worst `c_rt-log_pred-log_freq-log_len-log` at 1.037). One model (`c_rt-linear_pred-linear_freq-linear_len-log`) had 2 divergent transitions; the rest had none. `b_Intercept` bulk ESS is still the lowest (e.g. 284 in `c_rt-linear_pred-log_freq-linear_len-linear`, 574 in `b_two_task`).
+  - 14 of the 16 goal-C jobs were killed for running out of memory during PSIS-LOO, after their fits were saved. Only `c_rt-linear_pred-linear_freq-log_len-log` and `c_rt-linear_pred-log_freq-linear_len-linear` have LOO (both 0 Pareto k > 0.7), and both peaked at about 64 GB.
+- 2026-10-19: decided this convergence (max R-hat ≤ 1.037) is good enough; no further refitting. Job memory raised to 128 GB and all 17 jobs resubmitted so the 14 missing LOOs get computed. The saved fits load without resampling, and fits that already have LOO skip it.
+  - Engaging's monthly maintenance (2026-10-20 00:00–21:00) blocked the 24 h jobs from starting, so their time limit was lowered to 4 h with `scontrol update` (jobs 26368696–26368716). `fit_model.slurm` still asks for 24 h, which a fresh fit needs.
 
 ## Suggested order
 
