@@ -352,6 +352,111 @@ ggplot(session_selection_rt, aes(x = correct, y = error, color = status, shape =
   theme(legend.position = "top")
 ```
 
+## Accuracy and RT across the session
+
+Do children lose attention as the session goes on? Accuracy and RT are plotted against how far into the passages a sentence was, for every session with passage data. For comparison, the same is shown for the adults in Natural Stories Maze (NS-Maze; Boyce & Levy, 2023). The adult data come from `data_clean/nsmaze_maze.csv`, written by `analysis/import_nsmaze.R`.
+
+The two tasks differ in some ways:
+
+* Each adult read one ~1000-word story (33–65 sentences, depending on the story), after a practice passage. A child read two ~300-word stories back to back (49 sentences in all), after practice.
+* After a mistake, a child had to select the right word before going on. An adult moved on to the next word.
+
+Points are means over readers for each sentence position. For each reader and sentence:
+
+* accuracy is the proportion of words whose first selection was correct (not counting the first word, which is paired with "---" or "x-x-x");
+* RT is the geometric mean RT of correct first selections, between `r MIN_RT` and `r MAX_RT` ms, also not counting the first word.
+
+The line is a loess smooth through the points. Kids are grouped as in the plot above; adults are grouped by the same `r ACCURACY_THRESHOLD` accuracy threshold.
+
+A sentence's position is confounded with its content and difficulty, since the stories always ran in the same order. For the children, the order of the two stories varied, which spreads this out somewhat. For the adults, each position comes from fewer stories late in the session, because the stories differ in length.
+
+```{r session-progress-data}
+MIN_READERS_PER_POINT <- 5
+NSMAZE_STATUS <- names(EXCLUSION_STATUS_COLORS)[1:2]
+
+# Kids: sentence number within the session (1-49), across both stories.
+kid_progress <- passage_words |>
+  mutate(session_sentence = dense_rank(passage * 1000 + sentence), .by = session) |>
+  left_join(first_reasons, by = "session") |>
+  mutate(sample = "children (this study)",
+         reader = session,
+         status = case_when(session %in% analysis_sessions ~ names(EXCLUSION_STATUS_COLORS)[1],
+                            reason == "low_accuracy" ~ names(EXCLUSION_STATUS_COLORS)[2],
+                            TRUE ~ names(EXCLUSION_STATUS_COLORS)[3]),
+         first_word = word_position == 1) |>
+  select(sample, reader, status, session_sentence, first_word, correct, rt)
+stopifnot(!anyNA(kid_progress$status), max(kid_progress$session_sentence) == N_PASSAGE_SENTENCES)
+
+nsmaze <- read_csv(here("data_clean", "nsmaze_maze.csv"), show_col_types = FALSE)
+nsmaze_accuracy <- nsmaze |>
+  filter(word_num > 0) |>
+  summarize(accuracy = mean(correct), .by = subject)
+adult_progress <- nsmaze |>
+  left_join(nsmaze_accuracy, by = "subject") |>
+  mutate(sample = "adults (NS-Maze)",
+         reader = str_c("nsmaze-", subject),
+         status = if_else(accuracy >= ACCURACY_THRESHOLD, NSMAZE_STATUS[1], NSMAZE_STATUS[2]),
+         session_sentence = sentence,
+         first_word = word_num == 0) |>
+  select(sample, reader, status, session_sentence, first_word, correct, rt)
+
+# One row per reader and sentence position.
+reader_sentences <- bind_rows(kid_progress, adult_progress) |>
+  filter(!first_word) |>
+  summarize(accuracy = mean(correct),
+            rt = exp(mean(log(rt[correct == 1 & rt >= MIN_RT & rt <= MAX_RT]))),
+            .by = c(sample, reader, status, session_sentence)) |>
+  mutate(sample = factor(sample, levels = c("children (this study)", "adults (NS-Maze)")),
+         status = factor(status, levels = names(EXCLUSION_STATUS_COLORS)))
+
+# Means over readers at each position, and how many readers there are.
+progress_means <- reader_sentences |>
+  summarize(n_readers = n(),
+            accuracy = mean(accuracy),
+            rt = mean(rt, na.rm = TRUE),
+            .by = c(sample, status, session_sentence))
+
+plot_progress <- function(measure, y_label, title) {
+  progress_means |>
+    filter(n_readers >= MIN_READERS_PER_POINT) |>
+    ggplot(aes(x = session_sentence, y = .data[[measure]], color = status, shape = status)) +
+    geom_point(alpha = 0.5, size = 1.5) +
+    geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 1) +
+    facet_wrap(~ sample, scales = "free_x") +
+    scale_color_manual(values = EXCLUSION_STATUS_COLORS, drop = FALSE) +
+    scale_shape_manual(values = EXCLUSION_STATUS_SHAPES, drop = FALSE) +
+    labs(x = "Sentence number in the session", y = y_label, color = NULL, shape = NULL,
+         title = title) +
+    theme(legend.position = "top")
+}
+```
+
+Points based on fewer than `r MIN_READERS_PER_POINT` readers are left out.
+
+For the children, "excluded: other reason" mixes sessions that stopped partway with repeat sessions, whose children had seen the stories before. Toward the end it is only repeat sessions, because a session that finished can only be excluded as a repeat. So its late rise in accuracy likely reflects familiarity with the stories, not attention.
+
+```{r session-progress-accuracy}
+plot_progress("accuracy", "Accuracy (first selection)", "Accuracy across the session") +
+  geom_hline(yintercept = ACCURACY_THRESHOLD, color = "grey40", linetype = "dashed")
+```
+
+```{r session-progress-rt}
+plot_progress("rt", "RT of correct selections (ms; geometric mean)", "RT across the session")
+```
+
+How many readers have data at each sentence position. For the children, the count falls when children stop partway. For the adults, it falls because shorter stories end: every adult in the NS-Maze data read their whole story.
+
+```{r session-progress-readers}
+progress_means |>
+  ggplot(aes(x = session_sentence, y = n_readers, color = status, linetype = status)) +
+  geom_step(linewidth = 0.9) +
+  facet_wrap(~ sample, scales = "free_x") +
+  scale_color_manual(values = EXCLUSION_STATUS_COLORS) +
+  labs(x = "Sentence number in the session", y = "Readers with data", color = NULL,
+       linetype = NULL, title = "Readers remaining at each sentence") +
+  theme(legend.position = "top")
+```
+
 ## Analysis sample
 
 Unless noted otherwise, everything below uses the `r length(analysis_sessions)` sessions (`r n_distinct(sessions$child[sessions$session %in% analysis_sessions])` children) left after the applied exclusions above. Within those sessions, the RT analyses drop:
