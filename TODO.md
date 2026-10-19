@@ -82,3 +82,7 @@ Expt-1 is running on CHS. This repo is frozen as the record of what ran, so noth
   - line 115: `IMAGE_BASE_URL` is in `timeline.js`
 - [ ] No README. Once expt-1 is done, add one covering: stimulus pipeline, build/upload to CHS (`build_chs.sh`, `.study-active` CSS scoping, font stripping), images served from GitHub raw, tests, data fields, and analysis scripts.
 - [ ] Stray untracked files at the root: `experiment_0.1.0.zip`, a saved CHS HTML page and its `_files/` folder, a screenshot, and `__pycache__/`.
+
+## Future studies
+
+- [ ] **Consider an adult control on the expt-1 materials, run on Prolific.** Same two passages and distractors, to give an adult baseline for the kids' accuracy, RTs, and predictor effects (and for reliability). (Noted 2026-10-19.)
