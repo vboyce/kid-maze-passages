@@ -36,3 +36,6 @@ analysis/*_files/
 
 # brms fits (large; rebuilt by analysis/fit_prereg_models.R)
 analysis/models/
+
+# SLURM job logs from Engaging
+analysis/cluster/logs/

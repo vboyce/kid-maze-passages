@@ -13,7 +13,8 @@
 #
 # Reads data_clean/model_data.csv (written by analysis/make_model_data.R).
 # brms refits a saved model only if its data, formula, or priors changed
-# (file_refit = "on_change"), so rerunning is cheap.
+# (file_refit = "on_change"), so rerunning is cheap. It does not refit when only
+# ITER/WARMUP change; fit_model() stops in that case.
 
 # Individual tidyverse packages, not the meta-package, which doesn't install on
 # Engaging (see the r-hpc-env skill).
@@ -30,8 +31,11 @@ options(brms.backend = "cmdstanr")
 TEST_N_CHILDREN <- 20
 TEST_SEED <- 2026
 CHAINS <- 4
-ITER <- 2000  # including WARMUP, as in Haller et al. (2026)
-WARMUP <- 1000
+# Haller et al. (2026) used 2000 iterations including 1000 warmup. On the full
+# data that left max R-hat 1.02-1.07 and bulk ESS under 120 (the intercept mixes
+# slowly against the 167 child intercepts), so we run 4x as long (prereg_plan.md).
+ITER <- 8000  # including WARMUP
+WARMUP <- 4000
 THREADS_PER_CHAIN <- 4  # 4 chains x 4 threads = 16 cores
 
 PREDICTOR_COLUMNS <- c("surprisal", "probability", "zipf_frequency", "frequency_per_billion",
@@ -107,6 +111,12 @@ fit_model <- function(name, formula, rt_scale, data, set) {
     threads = threading(THREADS_PER_CHAIN), seed = TEST_SEED,
     file = here("analysis", "models", set, name), file_refit = "on_change"
   )
+  # file_refit = "on_change" doesn't look at iter or warmup, so a saved fit run
+  # with other settings would be loaded silently. Stop instead.
+  if (fit$fit@sim$iter != ITER || fit$fit@sim$warmup != WARMUP) {
+    stop(sprintf("%s: saved fit has iter %d / warmup %d, but ITER is %d / WARMUP %d. Move the old .rds aside and rerun.",
+                 name, fit$fit@sim$iter, fit$fit@sim$warmup, ITER, WARMUP))
+  }
   minutes <- as.numeric(difftime(Sys.time(), start, units = "mins"))
   max_rhat <- max(rhat(fit), na.rm = TRUE)
   n_divergent <- sum(nuts_params(fit) |> filter(Parameter == "divergent__") |> pull(Value))

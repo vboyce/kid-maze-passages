@@ -227,6 +227,11 @@ see paper-b for something that used engaging -- feel free to update the skill to
   - All 17 full fits (goal B and the 16 goal-C models) go to Engaging instead, so they run in parallel and full-data LOO has enough memory. The local goal-B fit was stopped.
   - Each model is one SLURM job: `analysis/cluster/submit_all.sh` submits `analysis/cluster/fit_model.slurm` once per name from `Rscript analysis/fit_prereg_models.R list`. A job has 16 CPUs and 32 GB, and a 24 h limit.
   - Each goal-C job also computes PSIS-LOO on the full data and saves it in the fit's .rds (`fit$criteria$loo`). Checked locally on a test fit: it is saved, and isn't recomputed on a rerun.
+- 2026-10-16: first full fits on Engaging (2000 iterations, 1000 warmup, as in Haller et al.).
+  - 4 of 17 jobs failed at compilation. All jobs built CmdStan's `main_threads.o` at once, and some linked a half-written copy. Resubmitted, and all 17 finished (20–63 min each).
+  - None converged well enough: max R-hat 1.016–1.070, min bulk ESS 56–118, min tail ESS 42–394. No divergences, and no Pareto k > 0.7 in any goal-C LOO. The worst parameter is usually `b_Intercept` (sometimes `sd_child__Intercept`), mixing slowly against the 167 child intercepts.
+  - **Deviation:** refitting all 17 with 8000 iterations including 4000 warmup (4× Haller et al.'s). Job memory raised to 64 GB for the larger LOO matrix (about 11 GB). The old fits are in `analysis/models/full_2000iter/`.
+  - Preliminary goal-C ELPDs from the old fits (not to be relied on): log RT beats linear RT by about 23,600 in every pairing, and surprisal beats probability by about 550 among log-RT models. The lognormal models' ELPD is on the ms scale, so it is directly comparable with the Gaussian models' (no Jacobian needed; D7).
 
 ## Suggested order
 

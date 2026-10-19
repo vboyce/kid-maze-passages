@@ -17,6 +17,15 @@ if [ "$n_models" -ne 17 ]; then
   echo "ERROR: expected 17 model names, got $n_models" >&2
   exit 1
 fi
+# Every job links against CmdStan's main_threads.o. If it doesn't exist yet,
+# all jobs try to build it at once and some link a half-written copy (this
+# broke 4 of 17 jobs on 2026-10-15). Build it first by compiling any model.
+cmdstan_dir=$(Rscript -e 'cat(cmdstanr::cmdstan_path())')
+if [ ! -s "$cmdstan_dir/src/cmdstan/main_threads.o" ]; then
+  echo "ERROR: $cmdstan_dir/src/cmdstan/main_threads.o is missing. Fit one model" >&2
+  echo "first (sbatch analysis/cluster/fit_model.slurm b_two_task), then run this." >&2
+  exit 1
+fi
 for name in $model_names; do
   sbatch --job-name="$name" analysis/cluster/fit_model.slurm "$name"
 done
