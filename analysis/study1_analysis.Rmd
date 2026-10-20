@@ -4,18 +4,14 @@ output:
   html_document:
     toc: true
     toc_float: true
-params:
-  # FALSE skips the lme4 models (the report says so where they would be).
-  fit_models: true
 ---
 
 <!--
-Follows the outline in notes "kid-maze study 1 analysis outline". Reads the
-de-identified files in data_clean/ (written by analysis/import_data.R); only
-the data-collection date range comes from data/participant_key.csv.
+Follows the pre-registration (analysis/preregistration.md); the overview table
+maps each pre-registered analysis to its section. Reads the de-identified files
+in data_clean/ (written by analysis/import_data.R); only the data-collection
+date range comes from data/participant_key.csv.
   Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd")'
-To render without fitting the models:
-  Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd", params = list(fit_models = FALSE))'
 -->
 
 ```{r setup, include = FALSE}
@@ -49,6 +45,27 @@ stopifnot(
 
 passage_words <- maze |> filter(!is_practice)
 ```
+
+# Overview: pre-registration and where each part is
+
+This report follows the pre-registration (`analysis/preregistration.md`; OSF [pzhy8](https://osf.io/pzhy8/), registered 2026-08-11). Decisions about how to carry it out, and deviations, are in `analysis/prereg_plan.md`. The Bayesian models (goals B and C) are in a separate report, `analysis/prereg_models.Rmd`.
+
+| pre-registered | where | status |
+|---|---|---|
+| **A. Feasibility:** how long the study takes | [A1](#a1.-how-long-the-study-takes) | done |
+| A: what fraction of children complete the study | [A2](#a2.-completion) | done (per session and per child) |
+| A: maze task accuracy | [A3](#a3.-accuracy) | done |
+| A: feedback | [A4](#a4.-feedback), `analysis/feedback_summary.Rmd` | parent feedback coded; **children's exit-survey answers not coded** |
+| **Exclusions:** didn't finish both stories; accuracy under 80% | [Exclusions](#exclusions-and-analysis-sample) | applied |
+| | | **additions, not pre-registered:** repeat sessions, the first word of each sentence, RTs outside 100–5000 ms (`prereg_plan.md`, D1/F1) |
+| Only words correct the first time (goals B–D) | [Analysis sample](#analysis-sample) | applied |
+| **B. Reliability:** correlation of RT between the two passages | [B1](#b1.-rt-on-the-two-stories) | done |
+| B: per-child fits of each predictor on each passage, compared | [B2](#b2.-per-child-correlations-of-rt-with-each-predictor) | done: simple correlations, and per-child regression slopes on log RT with all three predictors (D2/F5) |
+| B: Rouder & Haaf two-task model, following Haller et al. | [B3](#b3.-two-task-model) | in `prereg_models.Rmd` |
+| **C. Regression and functional form:** Bayesian mixed models, log vs. linear scales | [C](#c.-regression-and-functional-form) | in `prereg_models.Rmd` (16-model grid and LOO) |
+| **D. Age:** age split-half, repeating C | [D](#d.-relationship-with-age) | **missing** |
+| D: best C model plus a continuous age interaction | [D](#d.-relationship-with-age) | **missing.** The RT-by-age plot is descriptive |
+| *Not pre-registered* | [Additional analyses](#additional-analyses-not-pre-registered) | errors within the study; accuracy and RT across the session, including per-child trajectories; GAM of the shape of the surprisal effect (as in NS-Maze). Also in the exclusions section: RT of correct vs. error selections by exclusion status |
 
 # Methods
 
@@ -105,9 +122,7 @@ stopifnot(length(session_dates) == nrow(sessions))
 
 `r nrow(sessions)` sessions from `r n_distinct(sessions$child)` children (`r n_distinct(sessions$family)` families), collected `r min(session_dates)` to `r max(session_dates)`.
 
-# Experience and completion
-
-## Ages and how long it took
+## Ages
 
 We recruited 8-12 -- relatively even coverage across this span. 
 ```{r age-hist}
@@ -122,6 +137,12 @@ ggplot(sessions, aes(x = age_months)) +
   labs(x = "Age (years; bars are 3 months)", y = "Sessions",
        title = "Children's ages (all sessions)")
 ```
+
+# A. Feasibility
+
+These use every session, before exclusions.
+
+## A1. How long the study takes
 
 Reading time is the sum of the time spent on every passage word, including the time after mistakes. It excludes breaks, image screens, and pauses. Session time runs from the start of the experiment to the last recorded trial, so it does include them.
 
@@ -173,8 +194,7 @@ ggplot(sessions, aes(x = session_minutes, fill = completion)) +
   theme(legend.position = "top")
 ```
 
-
-## How far children got
+## A2. Completion
 
 ```{r how-far}
 reading_progress <- function(n_sentences) {
@@ -204,7 +224,7 @@ sessions |>
        title = "Where sessions that started but didn't finish the stories stopped")
 ```
 
-## Accuracy
+## A3. Accuracy
 
 Accuracy is the proportion of passage words where the first selection was correct. The first word of each sentence is excluded, because it's paired with "---".
 
@@ -245,7 +265,13 @@ ggplot(session_speed, aes(x = geometric_mean_rt, y = accuracy, color = age_month
        subtitle = str_c("Dashed line: ", ACCURACY_THRESHOLD, " accuracy"))
 ```
 
-# Exclusions
+## A4. Feedback
+
+Parent feedback and children's exit-survey answers are summarized in a separate report, `analysis/feedback_summary.Rmd`. Parents' free-text feedback is hand-coded into categories there. **Missing:** the children's exit-survey answers are listed but not coded (see `analysis/TODO.md`).
+
+# Exclusions and analysis sample
+
+Pre-registered: exclude participants who don't finish both stories, and participants with under 80% of words correct. **Added, not pre-registered:** repeat sessions are excluded, as are the first word of each sentence and RTs outside `r MIN_RT`–`r MAX_RT` ms (see `prereg_plan.md`, D1 and F1).
 
 Starting from all sessions, each reason is applied in turn. "Flagged" counts every session with that reason. "Dropped" counts only sessions not already dropped by an earlier reason, so it depends on the order. A session is a repeat only if an earlier session by the same child reached the passages; earlier sessions that stopped before the passages don't count.
 
@@ -352,6 +378,388 @@ ggplot(session_selection_rt, aes(x = correct, y = error, color = status, shape =
   theme(legend.position = "top")
 ```
 
+## Analysis sample
+
+Unless noted otherwise, everything below uses the `r length(analysis_sessions)` sessions (`r n_distinct(sessions$child[sessions$session %in% analysis_sessions])` children) left after the applied exclusions above. Within those sessions, the RT analyses drop:
+
+* the first word of each sentence (paired with "---")
+* incorrect words (words after a mistake in the same sentence are kept)
+* RTs under `r MIN_RT` ms or over `r MAX_RT` ms
+
+**Impossible RTs.** `r sum(passage_words$rt <= 5)` passage selections (`r sum(passage_words$rt == 0)` of them at 0 ms) in `r n_distinct(passage_words$session[passage_words$rt <= 5])` sessions have RTs of 5 ms or less. These look like a second, already-queued keypress (usually the other key) being counted as the answer to the next word, before it could have been read. The RT cutoff drops them from RT analyses, but they still count toward accuracy. See "Some RTs are 0–5 ms" in the root `TODO.md`.
+
+The error analyses keep incorrect words but still drop the first word of each sentence.
+
+```{r analysis-sample}
+# Every passage word in the analysis sessions except the first of each
+# sentence; the starting point for the error analyses.
+analysis_words <- select_analysis_words(passage_words, analysis_sessions)
+rt_words <- select_rt_words(analysis_words)
+stopifnot(setequal(unique(rt_words$session), analysis_sessions))
+```
+
+Note that dropping low-accuracy sessions disproportionately drops younger kids. 
+
+# Word-level predictors
+
+Word-level predictors are from `analysis/word_predictors.py` (`data_clean/word_predictors.csv`):
+
+* **surprisal**: GPT-2 (small) surprisal in bits, given the story so far, summed over the word's tokens
+* **frequency**: wordfreq Zipf frequency
+* **length**: characters, not counting punctuation at the start or end
+
+```{r big3-data}
+word_predictors <- read_csv(here("data_clean", "word_predictors.csv"), show_col_types = FALSE)
+big3_words <- rt_words |>
+  inner_join(word_predictors |> select(-word), by = c("topic", "sentence", "word_position")) |>
+  left_join(sessions |> select(session, age_months), by = "session") |>
+  mutate(surprisal_z = as.vector(scale(surprisal)),
+         frequency_z = as.vector(scale(zipf_frequency)),
+         length_z = as.vector(scale(length)),
+         age_c = (age_months - mean(age_months)) / 12)
+stopifnot(!anyNA(select(big3_words, surprisal_z, frequency_z, length_z, age_c)))
+```
+
+`r nrow(big3_words)` words from `r n_distinct(big3_words$session)` sessions.
+
+## How the predictors correlate with each other
+
+One point per word in the two stories (not counting the first word of each sentence, which is never analyzed). Each plot's title gives the Pearson correlation.
+
+```{r predictor-correlations}
+PREDICTOR_LABELS <- c(length = "Length (characters)", zipf_frequency = "Frequency (Zipf)",
+                      surprisal = "Surprisal (bits)")
+story_word_predictors <- word_predictors |> filter(word_position > 1)
+
+story_word_predictors |>
+  select(all_of(names(PREDICTOR_LABELS))) |>
+  cor() |>
+  round(3) |>
+  `dimnames<-`(list(PREDICTOR_LABELS, PREDICTOR_LABELS)) |>
+  knitr::kable(caption = str_c("Pearson correlations between predictors (", nrow(story_word_predictors),
+                               " words)"))
+
+plot_predictor_pair <- function(x_name, y_name) {
+  r <- cor(story_word_predictors[[x_name]], story_word_predictors[[y_name]])
+  ggplot(story_word_predictors, aes(x = .data[[x_name]], y = .data[[y_name]])) +
+    geom_point(color = SERIES_COLOR, alpha = 0.4, size = 1.5) +
+    geom_smooth(method = "lm", color = "grey30", linewidth = 0.7) +
+    labs(x = PREDICTOR_LABELS[x_name], y = PREDICTOR_LABELS[y_name],
+         title = str_c(PREDICTOR_LABELS[y_name], " vs. ", PREDICTOR_LABELS[x_name],
+                       ": r = ", round(r, 2)))
+}
+```
+
+```{r predictor-pairs, fig.width = 5, fig.height = 4, fig.show = "hold", out.width = "33%"}
+plot_predictor_pair("length", "zipf_frequency")
+plot_predictor_pair("length", "surprisal")
+plot_predictor_pair("zipf_frequency", "surprisal")
+```
+
+# B. Reliability
+
+## B1. RT on the two stories
+
+For each session, mean log RT is computed separately for the two stories, and then correlated across sessions. The Spearman-Brown correction estimates the reliability of the full two-story session.
+
+```{r split-half}
+story_rt <- rt_words |>
+  summarize(mean_log_rt = mean(log(rt)), .by = c(session, topic)) |>
+  pivot_wider(names_from = topic, values_from = mean_log_rt)
+stopifnot(identical(sort(setdiff(names(story_rt), "session")), c("dinosaurs", "whales")),
+          !anyNA(story_rt))
+
+story_rt |>
+  summarize(sessions = n(), r = cor(dinosaurs, whales)) |>
+  mutate(spearman_brown = 2 * r / (1 + r), across(c(r, spearman_brown), ~ round(.x, 3))) |>
+  knitr::kable()
+
+STORY_COLORS <- c(dinosaurs = "#2a78d6", whales = "#eb6834")
+STORY_SHAPES <- c(dinosaurs = 16, whales = 17)
+
+# Which story each session read first (passage 1).
+first_stories <- passage_words |>
+  filter(passage == 1) |>
+  distinct(session, first_story = topic)
+stopifnot(!anyDuplicated(first_stories$session),
+          all(story_rt$session %in% first_stories$session))
+
+story_rt |>
+  left_join(first_stories, by = "session") |>
+  ggplot(aes(x = exp(dinosaurs), y = exp(whales), color = first_story, shape = first_story)) +
+  geom_abline(color = "grey70") +
+  geom_point(alpha = 0.7, size = 2) +
+  scale_x_log10() +
+  scale_y_log10() +
+  scale_color_manual(values = STORY_COLORS) +
+  scale_shape_manual(values = STORY_SHAPES) +
+  labs(x = "Dinosaur story: geometric mean RT (ms)", y = "Whale story: geometric mean RT (ms)",
+       color = "Read first", shape = "Read first",
+       title = "Per-session RT on the two stories") +
+  theme(legend.position = "top")
+```
+
+## B2. Per-child correlations of RT with each predictor
+
+For each session and each story separately, this is the Pearson correlation between RT (ms) and one predictor. It uses the analysis sample, correct words only, with the RT exclusions. The predictors are:
+
+* **word length**: number of characters, not counting punctuation at the start or end. Longer words should be slower (positive correlation).
+* **word frequency**: Zipf frequency from wordfreq (log10 of occurrences per billion words, plus 3). More frequent words should be faster (negative correlation).
+* **surprisal**: GPT-2 (small) surprisal in bits, given the story so far. Less predictable words should be slower (positive correlation).
+
+For each predictor, the first plot shows each session's two correlations (one per story) by age, with a linear trend for each story. The second plot asks whether a child's correlation on one story predicts their correlation on the other.
+
+```{r per-child-cors}
+BIG3_PREDICTORS <- c(length = "word length", zipf_frequency = "word frequency",
+                     surprisal = "surprisal")
+
+per_child_cors <- big3_words |>
+  pivot_longer(all_of(names(BIG3_PREDICTORS)), names_to = "predictor", values_to = "value") |>
+  summarize(r = cor(value, rt), words = n(), age_months = first(age_months),
+            .by = c(session, topic, predictor))
+stopifnot(!anyNA(per_child_cors$r),
+          # every session has a correlation for both stories
+          all(count(per_child_cors, session, predictor)$n == 2))
+
+cors_across_stories <- per_child_cors |>
+  select(session, predictor, age_months, topic, r) |>
+  pivot_wider(names_from = topic, values_from = r)
+
+per_child_cors |>
+  summarize(median_r = round(median(r), 3), share_positive = round(mean(r > 0), 2),
+            .by = c(predictor, topic)) |>
+  pivot_wider(names_from = topic, values_from = c(median_r, share_positive)) |>
+  left_join(cors_across_stories |>
+              summarize(sessions = n(), r_across_stories = round(cor(dinosaurs, whales), 3),
+                        .by = predictor),
+            by = "predictor") |>
+  mutate(predictor = BIG3_PREDICTORS[predictor]) |>
+  knitr::kable(caption = str_c("Per-session correlations of RT with each predictor. ",
+                               "r_across_stories correlates sessions' dinosaur and whale correlations."))
+
+plot_cors_by_age <- function(predictor_name) {
+  per_child_cors |>
+    filter(predictor == predictor_name) |>
+    ggplot(aes(x = age_months / 12, y = r, color = topic)) +
+    geom_hline(yintercept = 0, color = "grey50") +
+    geom_point(alpha = 0.6, size = 2) +
+    geom_smooth(method = "lm", se = TRUE, linewidth = 0.8) +
+    scale_color_manual(values = STORY_COLORS) +
+    labs(x = "Age (years)", y = str_c("Correlation of RT with ", BIG3_PREDICTORS[predictor_name]),
+         color = "Story",
+         title = str_c("Per-session correlation of RT with ", BIG3_PREDICTORS[predictor_name],
+                       ", by age")) +
+    theme(legend.position = "top")
+}
+
+plot_cors_across_stories <- function(predictor_name) {
+  cors_across_stories |>
+    filter(predictor == predictor_name) |>
+    ggplot(aes(x = dinosaurs, y = whales)) +
+    geom_hline(yintercept = 0, color = "grey80") +
+    geom_vline(xintercept = 0, color = "grey80") +
+    geom_abline(color = "grey60", linetype = "dashed") +
+    geom_point(color = SERIES_COLOR, alpha = 0.7, size = 2) +
+    geom_smooth(method = "lm", color = "grey30", linewidth = 0.8) +
+    coord_equal() +
+    labs(x = "Dinosaur story: correlation", y = "Whale story: correlation",
+         title = str_c("Correlation of RT with ", BIG3_PREDICTORS[predictor_name],
+                       ": dinosaur vs. whale story"),
+         subtitle = "One point per session; dashed line: equal on both stories")
+}
+```
+
+### Word length
+
+```{r per-child-cors-length}
+plot_cors_by_age("length")
+plot_cors_across_stories("length")
+```
+
+### Word frequency
+
+```{r per-child-cors-frequency}
+plot_cors_by_age("zipf_frequency")
+plot_cors_across_stories("zipf_frequency")
+```
+
+### Surprisal
+
+```{r per-child-cors-surprisal}
+plot_cors_by_age("surprisal")
+plot_cors_across_stories("surprisal")
+```
+
+### Per-child regression slopes
+
+The correlations above take one predictor at a time, but the predictors are correlated with each other (see above). So, as decided in `prereg_plan.md` (D2/F5), each session and story also gets one regression of log RT on all three predictors together:
+
+$$\log(\text{RT}) = b_0 + b_\text{length} \cdot \text{length}_z + b_\text{frequency} \cdot \text{frequency}_z + b_\text{surprisal} \cdot \text{surprisal}_z$$
+
+The predictors are z-scored over all words in the analysis sample, as in the Bayesian models in `prereg_models.Rmd`, so a slope is the change in log RT per standard deviation of the predictor. The words are the same as for the correlations.
+
+```{r per-child-slopes}
+SLOPE_TERMS <- c(length = "length_z", zipf_frequency = "frequency_z", surprisal = "surprisal_z")
+
+per_child_slopes <- big3_words |>
+  nest(words = -c(session, topic, age_months)) |>
+  mutate(fit = map(words, \(d) lm(log(rt) ~ length_z + frequency_z + surprisal_z, data = d)),
+         n_words = map_int(words, nrow),
+         slopes = map(fit, \(f) tibble(predictor = names(SLOPE_TERMS),
+                                       slope = unname(coef(f)[SLOPE_TERMS])))) |>
+  select(session, topic, age_months, n_words, slopes) |>
+  unnest(slopes)
+stopifnot(!anyNA(per_child_slopes$slope),
+          # every session has slopes for both stories
+          all(count(per_child_slopes, session, predictor)$n == 2),
+          # the same session-story pairs as the correlations
+          nrow(per_child_slopes) == nrow(per_child_cors))
+
+slopes_across_stories <- per_child_slopes |>
+  select(session, predictor, age_months, topic, slope) |>
+  pivot_wider(names_from = topic, values_from = slope)
+```
+
+Each regression has at least `r min(per_child_slopes$n_words)` words (median `r median(per_child_slopes$n_words)`) for 4 coefficients.
+
+```{r per-child-slopes-summary}
+per_child_slopes |>
+  summarize(median_slope = round(median(slope), 3), share_positive = round(mean(slope > 0), 2),
+            .by = c(predictor, topic)) |>
+  pivot_wider(names_from = topic, values_from = c(median_slope, share_positive)) |>
+  left_join(slopes_across_stories |>
+              summarize(sessions = n(), r_across_stories = round(cor(dinosaurs, whales), 3),
+                        .by = predictor),
+            by = "predictor") |>
+  mutate(predictor = BIG3_PREDICTORS[predictor]) |>
+  knitr::kable(caption = str_c("Per-session regression slopes (log RT per SD of the predictor). ",
+                               "r_across_stories correlates sessions' dinosaur and whale slopes."))
+```
+
+```{r per-child-slopes-across-stories, fig.width = 11, fig.height = 4.5}
+slopes_across_stories |>
+  mutate(predictor = factor(BIG3_PREDICTORS[predictor], levels = BIG3_PREDICTORS)) |>
+  ggplot(aes(x = dinosaurs, y = whales)) +
+  geom_hline(yintercept = 0, color = "grey80") +
+  geom_vline(xintercept = 0, color = "grey80") +
+  geom_abline(color = "grey60", linetype = "dashed") +
+  geom_point(color = SERIES_COLOR, alpha = 0.7, size = 2) +
+  geom_smooth(method = "lm", color = "grey30", linewidth = 0.8) +
+  facet_wrap(~ predictor) +
+  coord_equal() +
+  labs(x = "Dinosaur story: slope (log RT per SD)", y = "Whale story: slope (log RT per SD)",
+       title = "Per-session regression slopes: dinosaur vs. whale story",
+       subtitle = "One point per session; dashed line: equal on both stories")
+```
+
+Each child's slope here is fit independently, so it includes estimation noise, and that noise lowers the correlation across stories. The two-task model in B3 estimates the same per-child, per-story slopes, but within one hierarchical model that accounts for this noise. So its story-to-story correlations should be higher than the ones in this table.
+
+## B3. Two-task model
+
+**In `analysis/prereg_models.Rmd`:** the Rouder & Haaf (2019) two-task model, following Haller et al. (2026) Eq. 5, with the two stories as the two tasks. It reports the story-to-story correlation of each child's intercept and of their length, frequency, and surprisal slopes.
+
+# C. Regression and functional form
+
+**The pre-registered models are in `analysis/prereg_models.Rmd`:** 16 brms models crossing RT scale (Gaussian vs. lognormal) with the scale of each predictor (probability vs. surprisal, frequency per billion vs. Zipf, length vs. log length), compared by PSIS-LOO.
+
+# D. Relationship with age
+
+**Missing:** both pre-registered age analyses. The plan (`prereg_plan.md`, D12/F6) is to:
+
+* split at 10.5 years (126 months; children aged exactly 126 months are in the older half) and refit the goal C models in each half;
+* add centered age as a continuous interaction to the best-fitting goal C model.
+
+What's here so far is descriptive.
+
+## RT by age
+
+Each point is a session. Its RT is the geometric mean over correct words.
+
+```{r rt-by-age}
+session_rt <- rt_words |>
+  summarize(geometric_mean_rt = exp(mean(log(rt))), .by = session) |>
+  left_join(sessions |> select(session, age_months), by = "session")
+stopifnot(!anyNA(session_rt$age_months))
+
+ggplot(session_rt, aes(x = age_months / 12, y = geometric_mean_rt)) +
+  geom_point(color = SERIES_COLOR, size = 2.5, alpha = 0.75) +
+  geom_smooth(method = "lm", color = "grey30", linewidth = 0.7) +
+  scale_y_log10() +
+  labs(x = "Age (years)", y = "Geometric mean RT (ms, log scale)", title = "RT by age")
+```
+
+# Additional analyses (not pre-registered)
+
+## Errors within the study
+
+Errors are first selections that were wrong. These keep incorrect words and use all RTs.
+
+```{r error-data}
+study_words <- analysis_words |>
+  mutate(error = 1 - correct,
+         story_position = factor(if_else(passage == 1, "first story", "second story")),
+         .by = c(session, passage)) |>
+  # order of the sentence in the whole session, 1 to 49
+  mutate(sentence_order = dense_rank(trial_index), .by = session)
+stopifnot(max(study_words$sentence_order) == N_PASSAGE_SENTENCES)
+```
+
+### Which words have errors
+
+Error rate per word, across `r n_distinct(study_words$session)` sessions:
+
+```{r item-errors}
+# Each word's full sentence, with the word itself in bold.
+word_contexts <- passages |>
+  select(topic, sentence, target_position = word_position) |>
+  inner_join(passages |> select(topic, sentence, word_position, word),
+             by = c("topic", "sentence"), relationship = "many-to-many") |>
+  arrange(topic, sentence, target_position, word_position) |>
+  mutate(word = if_else(word_position == target_position, str_c("**", word, "**"), word)) |>
+  summarize(context = str_flatten(word, " "), .by = c(topic, sentence, target_position)) |>
+  rename(word_position = target_position)
+
+item_errors <- study_words |>
+  summarize(sessions = n(), error_rate = mean(error),
+            .by = c(topic, sentence, word_position, word, distractor)) |>
+  left_join(word_contexts, by = c("topic", "sentence", "word_position"))
+stopifnot(!anyNA(item_errors$context))
+
+ggplot(item_errors, aes(x = error_rate)) +
+  geom_histogram(binwidth = 0.02, boundary = 0, fill = SERIES_COLOR, color = "white") +
+  labs(x = "Error rate", y = "Words", title = "Error rate per word")
+
+item_errors |>
+  slice_max(error_rate, n = 20) |>
+  mutate(error_rate = round(error_rate, 3)) |>
+  select(topic, word, distractor, context, sessions, error_rate) |>
+  knitr::kable(caption = "The 20 words with the highest error rates (the word is in bold in its sentence)")
+```
+
+The distractors for the spelled-out numbers were generated for the digits (see the root `TODO.md`):
+
+```{r number-words}
+item_errors |>
+  filter(topic == "dinosaurs", word %in% c("forty", "nine", "three")) |>
+  mutate(error_rate = round(error_rate, 3)) |>
+  select(topic, word, distractor, context, sessions, error_rate) |>
+  knitr::kable()
+```
+
+### Errors over the course of the study
+
+```{r errors-by-order}
+study_words |>
+  summarize(error_rate = mean(error), .by = c(sentence_order, story_position)) |>
+  ggplot(aes(x = sentence_order, y = error_rate, color = story_position)) +
+  geom_point(size = 2) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.7) +
+  scale_color_manual(values = c("first story" = "#2a78d6", "second story" = "#eb6834")) +
+  labs(x = "Sentence order in the session", y = "Error rate", color = NULL,
+       title = "Error rate by sentence order (mean over sessions)") +
+  theme(legend.position = "top")
+```
+
 ## Accuracy and RT across the session
 
 Do children lose attention as the session goes on? Accuracy and RT are plotted against how far into the passages a sentence was, for every session with passage data. For comparison, the same is shown for the adults in Natural Stories Maze (NS-Maze; Boyce & Levy, 2023). The adult data come from `data_clean/nsmaze_maze.csv`, written by `analysis/import_nsmaze.R`.
@@ -366,7 +774,7 @@ Points are means over readers for each sentence position. For each reader and se
 * accuracy is the proportion of words whose first selection was correct (not counting the first word, which is paired with "---" or "x-x-x");
 * RT is the geometric mean RT of correct first selections, between `r MIN_RT` and `r MAX_RT` ms, also not counting the first word.
 
-The line is a loess smooth through the points. Kids are grouped as in the plot above; adults are grouped by the same `r ACCURACY_THRESHOLD` accuracy threshold.
+The line is a loess smooth through the points. Kids are grouped as in the plot of RT for correct vs. error selections (in the exclusions section); adults are grouped by the same `r ACCURACY_THRESHOLD` accuracy threshold.
 
 A sentence's position is confounded with its content and difficulty, since the stories always ran in the same order. For the children, the order of the two stories varied, which spreads this out somewhat. For the adults, each position comes from fewer stories late in the session, because the stories differ in length.
 
@@ -457,327 +865,173 @@ progress_means |>
   theme(legend.position = "top")
 ```
 
-## Analysis sample
+### Per-child trajectories
 
-Unless noted otherwise, everything below uses the `r length(analysis_sessions)` sessions (`r n_distinct(sessions$child[sessions$session %in% analysis_sessions])` children) left after the applied exclusions above. Within those sessions, the RT analyses drop:
+The plots above average over readers. Here each line is one child's session, so it shows whether the averages hide children who change a lot over the session. A child's error rate per sentence is too noisy to plot (a sentence has about 6 scored words), so each story is split into thirds by sentence number, giving 6 bins per session (roughly 8 sentences, or 50 words, per bin). The bins follow the story read first and then the story read second, so the switch between stories falls between bins 3 and 4.
 
-* the first word of each sentence (paired with "---")
-* incorrect words (words after a mistake in the same sentence are kept)
-* RTs under `r MIN_RT` ms or over `r MAX_RT` ms
+For each session and bin:
 
-**Impossible RTs.** `r sum(passage_words$rt <= 5)` passage selections (`r sum(passage_words$rt == 0)` of them at 0 ms) in `r n_distinct(passage_words$session[passage_words$rt <= 5])` sessions have RTs of 5 ms or less. These look like a second, already-queued keypress (usually the other key) being counted as the answer to the next word, before it could have been read. The RT cutoff drops them from RT analyses, but they still count toward accuracy. See "Some RTs are 0–5 ms" in the root `TODO.md`.
+* error rate is the proportion of words whose first selection was wrong (not counting the first word of each sentence);
+* RT is the geometric mean RT of correct first selections, between `r MIN_RT` and `r MAX_RT` ms, also not counting the first word.
 
-The error analyses keep incorrect words but still drop the first word of each sentence.
+Repeat sessions (the child had reached the passages in an earlier session) are left out. The other sessions are split into kept, excluded for not finishing, and excluded for accuracy under `r ACCURACY_THRESHOLD`. A session that didn't finish counts as "did not finish" whatever its accuracy, as in the order the exclusions are applied. The thick line is the mean over the sessions in each bin.
 
-```{r analysis-sample}
-# Every passage word in the analysis sessions except the first of each
-# sentence; the starting point for the error analyses.
-analysis_words <- select_analysis_words(passage_words, analysis_sessions)
-rt_words <- select_rt_words(analysis_words)
-stopifnot(setequal(unique(rt_words$session), analysis_sessions))
-```
-
-Note that dropping low-accuracy sessions disproportionately drops younger kids. 
-
-# Reliability
-
-## Split-half reliability of RT (story 1 vs. story 2)
-
-For each session, mean log RT is computed separately for the two stories, and then correlated across sessions. The Spearman-Brown correction estimates the reliability of the full two-story session.
-
-```{r split-half}
-story_rt <- rt_words |>
-  summarize(mean_log_rt = mean(log(rt)), .by = c(session, topic)) |>
-  pivot_wider(names_from = topic, values_from = mean_log_rt)
-stopifnot(identical(sort(setdiff(names(story_rt), "session")), c("dinosaurs", "whales")),
-          !anyNA(story_rt))
-
-story_rt |>
-  summarize(sessions = n(), r = cor(dinosaurs, whales)) |>
-  mutate(spearman_brown = 2 * r / (1 + r), across(c(r, spearman_brown), ~ round(.x, 3))) |>
-  knitr::kable()
-
-ggplot(story_rt, aes(x = exp(dinosaurs), y = exp(whales))) +
-  geom_abline(color = "grey70") +
-  geom_point(color = SERIES_COLOR, alpha = 0.7, size = 2) +
-  scale_x_log10() +
-  scale_y_log10() +
-  labs(x = "Dinosaur story: geometric mean RT (ms)", y = "Whale story: geometric mean RT (ms)",
-       title = "Per-session RT on the two stories")
-```
-
-# RT
-
-## RT by age
-
-Each point is a session. Its RT is the geometric mean over correct words.
-
-```{r rt-by-age}
-session_rt <- rt_words |>
-  summarize(geometric_mean_rt = exp(mean(log(rt))), .by = session) |>
-  left_join(sessions |> select(session, age_months), by = "session")
-stopifnot(!anyNA(session_rt$age_months))
-
-ggplot(session_rt, aes(x = age_months / 12, y = geometric_mean_rt)) +
-  geom_point(color = SERIES_COLOR, size = 2.5, alpha = 0.75) +
-  geom_smooth(method = "lm", color = "grey30", linewidth = 0.7) +
-  scale_y_log10() +
-  labs(x = "Age (years)", y = "Geometric mean RT (ms, log scale)", title = "RT by age")
-```
-
-# Errors within the study
-
-Errors are first selections that were wrong. These keep incorrect words and use all RTs.
-
-```{r error-data}
-study_words <- analysis_words |>
-  mutate(error = 1 - correct,
-         story_position = factor(if_else(passage == 1, "first story", "second story")),
-         # position within the story, 0 = first sentence, 1 = last
-         sentence_in_story = (sentence - 1) / (max(sentence) - 1),
-         .by = c(session, passage)) |>
-  # order of the sentence in the whole session, 1 to 49
-  mutate(sentence_order = dense_rank(trial_index), .by = session)
-stopifnot(max(study_words$sentence_order) == N_PASSAGE_SENTENCES)
-```
-
-## Which words have errors
-
-Error rate per word, across `r n_distinct(study_words$session)` sessions:
-
-```{r item-errors}
-# Each word's full sentence, with the word itself in bold.
-word_contexts <- passages |>
-  select(topic, sentence, target_position = word_position) |>
-  inner_join(passages |> select(topic, sentence, word_position, word),
-             by = c("topic", "sentence"), relationship = "many-to-many") |>
-  arrange(topic, sentence, target_position, word_position) |>
-  mutate(word = if_else(word_position == target_position, str_c("**", word, "**"), word)) |>
-  summarize(context = str_flatten(word, " "), .by = c(topic, sentence, target_position)) |>
-  rename(word_position = target_position)
-
-item_errors <- study_words |>
-  summarize(sessions = n(), error_rate = mean(error),
-            .by = c(topic, sentence, word_position, word, distractor)) |>
-  left_join(word_contexts, by = c("topic", "sentence", "word_position"))
-stopifnot(!anyNA(item_errors$context))
-
-ggplot(item_errors, aes(x = error_rate)) +
-  geom_histogram(binwidth = 0.02, boundary = 0, fill = SERIES_COLOR, color = "white") +
-  labs(x = "Error rate", y = "Words", title = "Error rate per word")
-
-item_errors |>
-  slice_max(error_rate, n = 20) |>
-  mutate(error_rate = round(error_rate, 3)) |>
-  select(topic, word, distractor, context, sessions, error_rate) |>
-  knitr::kable(caption = "The 20 words with the highest error rates (the word is in bold in its sentence)")
-```
-
-The distractors for the spelled-out numbers were generated for the digits (see the root `TODO.md`):
-
-```{r number-words}
-item_errors |>
-  filter(topic == "dinosaurs", word %in% c("forty", "nine", "three")) |>
-  mutate(error_rate = round(error_rate, 3)) |>
-  select(topic, word, distractor, context, sessions, error_rate) |>
-  knitr::kable()
-```
-
-## Errors over the course of the study
-
-```{r errors-by-order}
-study_words |>
-  summarize(error_rate = mean(error), .by = c(sentence_order, story_position)) |>
-  ggplot(aes(x = sentence_order, y = error_rate, color = story_position)) +
-  geom_point(size = 2) +
-  geom_smooth(method = "lm", se = FALSE, linewidth = 0.7) +
-  scale_color_manual(values = c("first story" = "#2a78d6", "second story" = "#eb6834")) +
-  labs(x = "Sentence order in the session", y = "Error rate", color = NULL,
-       title = "Error rate by sentence order (mean over sessions)") +
-  theme(legend.position = "top")
-```
-
-**Older version:** this is a preliminary lme4 model, to be replaced by brms models. `r if (!params$fit_models) "**Not fit in this render** (rendered with fit_models = FALSE)."` A logistic mixed model of errors, with random intercepts for session and word. The predictors are which story it was (first or second), and position within the story (0 at the first sentence, 1 at the last).
-
-```{r error-order-model, eval = params$fit_models}
-error_order_model <- lme4::glmer(
-  error ~ story_position + sentence_in_story + (1 | session) + (1 | topic:sentence:word_position),
-  data = study_words, family = binomial
+```{r per-child-trajectories-data}
+BINS_PER_STORY <- 3
+MIN_WORDS_PER_BIN <- 10
+TRAJECTORY_STATUS_COLORS <- setNames(
+  unname(EXCLUSION_STATUS_COLORS),
+  c("kept", "excluded: did not finish", str_c("excluded: accuracy under ", ACCURACY_THRESHOLD))
 )
-broom.mixed::tidy(error_order_model, effects = "fixed") |>
-  mutate(across(where(is.numeric), ~ signif(.x, 3))) |>
-  knitr::kable(caption = "Fixed effects (log odds of an error)")
-```
+TRAJECTORY_STATUS_SHAPES <- setNames(unname(EXCLUSION_STATUS_SHAPES), names(TRAJECTORY_STATUS_COLORS))
 
-# Big 3: surprisal, frequency, length
+# Status per session; NA for repeat sessions, which are left out.
+trajectory_status <- exclusion_flags |>
+  transmute(session,
+            status = case_when(repeat_of_finished | repeat_of_unfinished ~ NA_character_,
+                               session %in% analysis_sessions ~ "kept",
+                               did_not_finish ~ "excluded: did not finish",
+                               low_accuracy ~ names(TRAJECTORY_STATUS_COLORS)[3]))
+# every session that isn't a repeat has a status
+stopifnot(identical(is.na(trajectory_status$status),
+                    with(exclusion_flags, repeat_of_finished | repeat_of_unfinished)))
+story_lengths <- passages |>
+  summarize(n_sentences = n_distinct(sentence), .by = topic)
 
-Word-level predictors are from `analysis/word_predictors.py` (`data_clean/word_predictors.csv`):
+kid_bins <- passage_words |>
+  filter(word_position > 1) |>
+  left_join(story_lengths, by = "topic") |>
+  # thirds of each story by sentence number, then numbered across the session
+  mutate(story_bin = ceiling(BINS_PER_STORY * sentence / n_sentences),
+         session_bin = (passage - 1) * BINS_PER_STORY + story_bin) |>
+  left_join(trajectory_status, by = "session") |>
+  filter(!is.na(status)) |>
+  mutate(is_rt_word = correct == 1 & rt >= MIN_RT & rt <= MAX_RT) |>
+  summarize(n_words = n(),
+            n_rt_words = sum(is_rt_word),
+            error_rate = 1 - mean(correct),
+            # missing when no correct selection is in the RT range
+            rt = if (n_rt_words > 0) exp(mean(log(rt[is_rt_word]))) else NA_real_,
+            .by = c(session, status, session_bin)) |>
+  filter(n_words >= MIN_WORDS_PER_BIN) |>
+  mutate(status = factor(status, levels = names(TRAJECTORY_STATUS_COLORS)))
+stopifnot(!anyNA(select(kid_bins, status, error_rate)),
+          setequal(unique(kid_bins$session[kid_bins$status == "kept"]), analysis_sessions),
+          identical(is.na(kid_bins$rt), kid_bins$n_rt_words == 0),
+          all(kid_bins$session_bin %in% seq_len(2 * BINS_PER_STORY)))
+no_rt_bins <- kid_bins |> filter(is.na(rt))
 
-* **surprisal**: GPT-2 (small) surprisal in bits, given the story so far, summed over the word's tokens
-* **frequency**: wordfreq Zipf frequency
-* **length**: characters, not counting punctuation at the start or end
+kid_bin_means <- kid_bins |>
+  summarize(error_rate = mean(error_rate), rt = mean(rt, na.rm = TRUE), n_sessions = n(),
+            .by = c(status, session_bin))
 
-**Older version:** this is a preliminary lme4 model, to be replaced by brms models. `r if (!params$fit_models) "**Not fit in this render** (rendered with fit_models = FALSE)."` The data are the correct words in the analysis sample, with the RT exclusions. The model is a linear mixed model of RT (ms) on the current word's predictors, each scaled to SD 1. Each predictor interacts with age (centered, in years). There are by-session random intercepts and slopes for the three predictors, and a by-word random intercept.
-
-```{r big3-data}
-word_predictors <- read_csv(here("data_clean", "word_predictors.csv"), show_col_types = FALSE)
-big3_words <- rt_words |>
-  inner_join(word_predictors |> select(-word), by = c("topic", "sentence", "word_position")) |>
-  left_join(sessions |> select(session, age_months), by = "session") |>
-  mutate(surprisal_z = as.vector(scale(surprisal)),
-         frequency_z = as.vector(scale(zipf_frequency)),
-         length_z = as.vector(scale(length)),
-         age_c = (age_months - mean(age_months)) / 12)
-stopifnot(!anyNA(select(big3_words, surprisal_z, frequency_z, length_z, age_c)))
-```
-
-`r nrow(big3_words)` words from `r n_distinct(big3_words$session)` sessions.
-
-```{r big3-model, eval = params$fit_models, cache = params$fit_models, cache.extra = rlang::hash(big3_words)}
-# Takes about 5 minutes; cached until the chunk or its data (big3_words) change.
-big3_model <- lme4::lmer(
-  rt ~ (surprisal_z + frequency_z + length_z) * age_c +
-    (1 + surprisal_z + frequency_z + length_z | session) + (1 | topic:sentence:word_position),
-  data = big3_words, REML = FALSE
-)
-stopifnot(!lme4::isSingular(big3_model))
-```
-
-```{r big3-results, eval = params$fit_models}
-broom.mixed::tidy(big3_model, effects = "fixed") |>
-  select(term, estimate, std.error, statistic) |>
-  mutate(across(where(is.numeric), ~ round(.x, 2))) |>
-  knitr::kable(caption = "Fixed effects (ms per SD of the predictor; age in years)")
-
-broom.mixed::tidy(big3_model, effects = "ran_pars") |>
-  filter(str_starts(term, "sd__")) |>
-  mutate(estimate = round(estimate, 1)) |>
-  select(group, term, estimate) |>
-  knitr::kable(caption = "Random-effect standard deviations (ms)")
-```
-
-## How the predictors correlate with each other
-
-One point per word in the two stories (not counting the first word of each sentence, which is never analyzed). Each plot's title gives the Pearson correlation.
-
-```{r predictor-correlations}
-PREDICTOR_LABELS <- c(length = "Length (characters)", zipf_frequency = "Frequency (Zipf)",
-                      surprisal = "Surprisal (bits)")
-story_word_predictors <- word_predictors |> filter(word_position > 1)
-
-story_word_predictors |>
-  select(all_of(names(PREDICTOR_LABELS))) |>
-  cor() |>
-  round(3) |>
-  `dimnames<-`(list(PREDICTOR_LABELS, PREDICTOR_LABELS)) |>
-  knitr::kable(caption = str_c("Pearson correlations between predictors (", nrow(story_word_predictors),
-                               " words)"))
-
-plot_predictor_pair <- function(x_name, y_name) {
-  r <- cor(story_word_predictors[[x_name]], story_word_predictors[[y_name]])
-  ggplot(story_word_predictors, aes(x = .data[[x_name]], y = .data[[y_name]])) +
-    geom_point(color = SERIES_COLOR, alpha = 0.4, size = 1.5) +
-    geom_smooth(method = "lm", color = "grey30", linewidth = 0.7) +
-    labs(x = PREDICTOR_LABELS[x_name], y = PREDICTOR_LABELS[y_name],
-         title = str_c(PREDICTOR_LABELS[y_name], " vs. ", PREDICTOR_LABELS[x_name],
-                       ": r = ", round(r, 2)))
+plot_trajectories <- function(measure, y_label, title) {
+  kid_bins |>
+    filter(!is.na(.data[[measure]])) |>
+    ggplot(aes(x = session_bin, y = .data[[measure]], color = status)) +
+    geom_vline(xintercept = BINS_PER_STORY + 0.5, color = "grey70", linetype = "dashed") +
+    geom_line(aes(group = session), alpha = 0.25, linewidth = 0.4) +
+    geom_line(data = kid_bin_means, color = "black", linewidth = 1.2) +
+    geom_point(data = kid_bin_means, aes(shape = status), color = "black", size = 2) +
+    facet_wrap(~ status, labeller = labeller(status = \(s) str_c(s, " (",
+      table(distinct(kid_bins, session, status)$status)[s], " sessions)"))) +
+    scale_x_continuous(breaks = seq_len(2 * BINS_PER_STORY),
+                       labels = str_c(rep(seq_len(BINS_PER_STORY), 2), "/", BINS_PER_STORY)) +
+    scale_color_manual(values = TRAJECTORY_STATUS_COLORS, guide = "none") +
+    scale_shape_manual(values = TRAJECTORY_STATUS_SHAPES, guide = "none") +
+    labs(x = "Third of the story: first story, then second story", y = y_label, title = title,
+         subtitle = "Thin lines: one session each. Thick line: mean over sessions. Dashed: switch to the second story.")
 }
 ```
 
-```{r predictor-pairs, fig.width = 5, fig.height = 4, fig.show = "hold", out.width = "33%"}
-plot_predictor_pair("length", "zipf_frequency")
-plot_predictor_pair("length", "surprisal")
-plot_predictor_pair("zipf_frequency", "surprisal")
+A bin with fewer than `r MIN_WORDS_PER_BIN` words (from a session that stopped partway through it) is left out. Bins with no correct selections between `r MIN_RT` and `r MAX_RT` ms are in the error plot but not the RT plot: `r if (nrow(no_rt_bins) == 0) "there are none" else str_c(nrow(no_rt_bins), " (sessions ", str_flatten_comma(unique(no_rt_bins$session)), ")")`.
+
+```{r per-child-trajectories-errors, fig.width = 11, fig.height = 4.5}
+plot_trajectories("error_rate", "Error rate (first selection)", "Per-session error rate across the session") +
+  geom_hline(yintercept = 1 - ACCURACY_THRESHOLD, color = "grey40", linetype = "dotted")
 ```
 
-## Per-child correlations of RT with each predictor
+```{r per-child-trajectories-rt, fig.width = 11, fig.height = 4.5}
+plot_trajectories("rt", "RT, correct selections (ms, log scale)",
+                  "Per-session RT across the session") +
+  scale_y_log10(breaks = scales::breaks_log(n = 8))
+```
 
-For each session and each story separately, this is the Pearson correlation between RT (ms) and one predictor. It uses the same words as the model above: the analysis sample, correct words only, with the RT exclusions. The predictors are:
+## Shape of the surprisal effect (GAM)
 
-* **word length**: number of characters, not counting punctuation at the start or end. Longer words should be slower (positive correlation).
-* **word frequency**: Zipf frequency from wordfreq (log10 of occurrences per billion words, plus 3). More frequent words should be faster (negative correlation).
-* **surprisal**: GPT-2 (small) surprisal in bits, given the story so far. Less predictable words should be slower (positive correlation).
+Following NS-Maze (Boyce & Levy, 2023), which fit GAMs to by-word mean RTs and found that adults' RT rises linearly with surprisal. This is an exploratory look at the same question for the children. The pre-registered comparison of functional forms is the goal C model comparison in `prereg_models.Rmd`.
 
-For each predictor, the first plot shows each session's two correlations (one per story) by age, with a linear trend for each story. The second plot asks whether a child's correlation on one story predicts their correlation on the other.
+As in NS-Maze, the words are those in the analysis sessions that were correct on the first selection, came before any mistake in their sentence, and had RTs between `r MIN_RT` and `r MAX_RT` ms. The first word of each sentence is not included. Each word's RT is averaged over children, and the GAM (`mgcv`, REML) is
 
-```{r per-child-cors}
-BIG3_PREDICTORS <- c(length = "word length", zipf_frequency = "word frequency",
-                     surprisal = "surprisal")
-STORY_COLORS <- c(dinosaurs = "#2a78d6", whales = "#eb6834")
+`mean RT ~ s(surprisal) + s(previous surprisal) + te(frequency, length) + te(previous frequency, previous length)`
 
-per_child_cors <- big3_words |>
-  pivot_longer(all_of(names(BIG3_PREDICTORS)), names_to = "predictor", values_to = "value") |>
-  summarize(r = cor(value, rt), words = n(), age_months = first(age_months),
-            .by = c(session, topic, predictor))
-stopifnot(!anyNA(per_child_cors$r),
-          # every session has a correlation for both stories
-          all(count(per_child_cors, session, predictor)$n == 2))
+where "previous" is the previous word in the story. All predictors are centered. The curves are the predicted mean RT across current- or previous-word surprisal, with the other predictors at their means, and a 95% confidence band. The rug shows the words' surprisals.
 
-cors_across_stories <- per_child_cors |>
-  select(session, predictor, age_months, topic, r) |>
-  pivot_wider(names_from = topic, values_from = r)
+```{r gam-data}
+# Previous-word predictors are the previous word in the story.
+gam_predictors <- word_predictors |>
+  arrange(topic, sentence, word_position) |>
+  mutate(across(c(length, zipf_frequency, surprisal), lag, .names = "prev_{.col}"), .by = topic)
 
-per_child_cors |>
-  summarize(median_r = round(median(r), 3), share_positive = round(mean(r > 0), 2),
-            .by = c(predictor, topic)) |>
-  pivot_wider(names_from = topic, values_from = c(median_r, share_positive)) |>
-  left_join(cors_across_stories |>
-              summarize(sessions = n(), r_across_stories = round(cor(dinosaurs, whales), 3),
-                        .by = predictor),
-            by = "predictor") |>
-  mutate(predictor = BIG3_PREDICTORS[predictor]) |>
-  knitr::kable(caption = str_c("Per-session correlations of RT with each predictor. ",
-                               "r_across_stories correlates sessions' dinosaur and whale correlations."))
+gam_word_means <- analysis_words |>
+  arrange(session, passage, sentence, word_position) |>
+  # A word is after a mistake if an earlier word in its sentence was wrong on
+  # the first selection; analysis_words has already dropped the first word.
+  mutate(after_mistake = lag(cumsum(correct == 0), default = 0) > 0,
+         .by = c(session, passage, sentence)) |>
+  filter(correct == 1, !after_mistake, rt >= MIN_RT, rt <= MAX_RT) |>
+  summarize(rt = mean(rt), children = n(), .by = c(topic, sentence, word_position)) |>
+  left_join(gam_predictors |> select(-word, -n_tokens), by = c("topic", "sentence", "word_position")) |>
+  mutate(surprisal_bits = surprisal, prev_surprisal_bits = prev_surprisal,
+         across(c(surprisal, length, zipf_frequency, prev_surprisal, prev_length, prev_zipf_frequency),
+                \(x) x - mean(x)))
+stopifnot(!anyNA(gam_word_means),
+          !anyDuplicated(select(gam_word_means, topic, sentence, word_position)))
 
-plot_cors_by_age <- function(predictor_name) {
-  per_child_cors |>
-    filter(predictor == predictor_name) |>
-    ggplot(aes(x = age_months / 12, y = r, color = topic)) +
-    geom_hline(yintercept = 0, color = "grey50") +
-    geom_point(alpha = 0.6, size = 2) +
-    geom_smooth(method = "lm", se = TRUE, linewidth = 0.8) +
-    scale_color_manual(values = STORY_COLORS) +
-    labs(x = "Age (years)", y = str_c("Correlation of RT with ", BIG3_PREDICTORS[predictor_name]),
-         color = "Story",
-         title = str_c("Per-session correlation of RT with ", BIG3_PREDICTORS[predictor_name],
-                       ", by age")) +
-    theme(legend.position = "top")
+word_gam <- mgcv::gam(rt ~ s(surprisal) + s(prev_surprisal) + te(zipf_frequency, length) +
+                        te(prev_zipf_frequency, prev_length),
+                      data = gam_word_means, method = "REML")
+```
+
+`r nrow(gam_word_means)` words, each averaged over `r min(gam_word_means$children)`–`r max(gam_word_means$children)` children (median `r median(gam_word_means$children)`).
+
+```{r gam-terms}
+summary(word_gam)$s.table |>
+  as_tibble(rownames = "term") |>
+  mutate(across(where(is.numeric), \(x) signif(x, 3))) |>
+  knitr::kable(caption = str_c("Smooth terms. An edf near 1 means the term is close to linear. ",
+                               "Deviance explained: ", round(100 * summary(word_gam)$dev.expl, 1), "%."))
+```
+
+```{r gam-curves, fig.width = 10, fig.height = 4.5}
+# Predicted RT across one surprisal predictor, the others at their means (0).
+surprisal_curve <- function(predictor, label) {
+  values <- gam_word_means[[predictor]]
+  grid <- tibble(surprisal = 0, prev_surprisal = 0, zipf_frequency = 0, length = 0,
+                 prev_zipf_frequency = 0, prev_length = 0) |>
+    select(-all_of(predictor)) |>
+    cross_join(tibble(!!predictor := seq(min(values), quantile(values, 0.99), length.out = 200)))
+  pred <- predict(word_gam, grid, se.fit = TRUE)
+  tibble(which = label,
+         # back in bits: add back the mean the predictor was centered on
+         bits = grid[[predictor]] + mean(gam_word_means[[str_c(predictor, "_bits")]]),
+         fit = pred$fit, lower = pred$fit - 1.96 * pred$se.fit, upper = pred$fit + 1.96 * pred$se.fit)
 }
+SURPRISAL_PANELS <- c(surprisal = "current word", prev_surprisal = "previous word")
+gam_curves <- imap(SURPRISAL_PANELS, \(label, predictor) surprisal_curve(predictor, label)) |>
+  list_rbind() |>
+  mutate(which = factor(which, levels = SURPRISAL_PANELS))
+gam_rug <- gam_word_means |>
+  select(surprisal_bits, prev_surprisal_bits) |>
+  pivot_longer(everything(), names_to = "which", values_to = "bits") |>
+  mutate(which = factor(SURPRISAL_PANELS[str_remove(which, "_bits")], levels = SURPRISAL_PANELS))
 
-plot_cors_across_stories <- function(predictor_name) {
-  cors_across_stories |>
-    filter(predictor == predictor_name) |>
-    ggplot(aes(x = dinosaurs, y = whales)) +
-    geom_hline(yintercept = 0, color = "grey80") +
-    geom_vline(xintercept = 0, color = "grey80") +
-    geom_abline(color = "grey60", linetype = "dashed") +
-    geom_point(color = SERIES_COLOR, alpha = 0.7, size = 2) +
-    geom_smooth(method = "lm", color = "grey30", linewidth = 0.8) +
-    coord_equal() +
-    labs(x = "Dinosaur story: correlation", y = "Whale story: correlation",
-         title = str_c("Correlation of RT with ", BIG3_PREDICTORS[predictor_name],
-                       ": dinosaur vs. whale story"),
-         subtitle = "One point per session; dashed line: equal on both stories")
-}
-```
-
-### Word length
-
-```{r per-child-cors-length}
-plot_cors_by_age("length")
-plot_cors_across_stories("length")
-```
-
-### Word frequency
-
-```{r per-child-cors-frequency}
-plot_cors_by_age("zipf_frequency")
-plot_cors_across_stories("zipf_frequency")
-```
-
-### Surprisal
-
-```{r per-child-cors-surprisal}
-plot_cors_by_age("surprisal")
-plot_cors_across_stories("surprisal")
+ggplot(gam_curves, aes(x = bits, y = fit)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = SERIES_COLOR, alpha = 0.2) +
+  geom_line(color = SERIES_COLOR, linewidth = 1) +
+  geom_rug(data = gam_rug, aes(x = bits), inherit.aes = FALSE, alpha = 0.15,
+           length = unit(0.03, "npc")) +
+  facet_wrap(~ which) +
+  labs(x = "Surprisal (bits)", y = "Predicted mean RT (ms)",
+       title = "GAM: mean RT by surprisal, children in the analysis sample")
 ```

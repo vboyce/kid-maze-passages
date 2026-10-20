@@ -59,6 +59,14 @@ Pre-registered: "a series of bayesian mixed effect models predicting RT from wor
 
 The current big-3 model is a preliminary lme4 model and isn't this. Needs D6–D11.
 
+**Exploratory addition (not pre-registered; planned 2026-10-19): is the surprisal effect linear?** The goal C grid only compares surprisal with probability, and its best model (lognormal; surprisal, Zipf frequency, length) is linear in surprisal on the log-RT scale. That is exponential in ms, so it doesn't answer whether RT in ms is linear in surprisal. The by-word-means GAM in `study1_analysis.Rmd` rises roughly linearly in ms and then flattens above about 10 bits, where words are sparse. Plan for a direct test:
+
+- Fit on both RT scales (ms and log ms) and report both, since "linear" means something different on each.
+- Test the nonlinear part itself, not the overall effect: a linear surprisal term plus a smooth of the deviation from linear, or a linear-surprisal model against a smooth-surprisal model compared by ML/AIC. The p-value of a plain `s(surprisal)` tests any effect, not nonlinearity.
+- Fit trial-level data with `mgcv::bam`, with by-child random intercepts and surprisal slopes and a by-word random intercept. Every child reads the same ~560 words, so without the by-word term repeated readings of a word are treated as independent and spurious wiggles look significant.
+- Same controls as NS-Maze: `te(frequency, length)` and the previous word's surprisal and `te(frequency, length)`.
+- Expect wide intervals above about 10 bits: two ~300-word stories have few high-surprisal words. Worth planning for in the next study's materials.
+
 ## Goal D: relationship with age
 
 Pre-registered:
@@ -67,6 +75,12 @@ Pre-registered:
 2. "Using the best fitting of the models from C, we will add age as a (continuous) interaction term."
 
 Not done, and depends on goal C. Needs D12.
+
+Decided 2026-10-19:
+
+- **Split half:** refit all 16 goal C models (2 RT scales × 2³ predictor scales) within each age half, split at 126 months (F6): 76 younger and 91 older children. That's 32 fits, each with PSIS-LOO, compared within each half. All 16 because the question is whether the best functional form differs by age, which needs the whole grid in each half. Predictors keep their full-data z-scoring, so slopes are on the same scale in both halves and in goal C.
+- **Age interaction:** the best goal C model by LOO (lognormal; surprisal, Zipf frequency, length; `c_rt-log_pred-log_freq-log_len-linear`), plus age in years, centered on the mean age of the children (D12), interacting with each predictor: `rt ~ (surprisal + frequency + length) * age + (1 + surprisal + frequency + length | child)`. Age varies only between children, so there is no by-child age slope. The model with log length was within 1 SE of it (ELPD −13.1 ± 12.6), so "best" here is the top-ranked model, not a clear winner.
+- Code: `fit_prereg_models.R` (`list-d`; fits in `analysis/models/goal_d/`), submitted with `bash analysis/cluster/submit_all.sh d`.
 
 ## Infrastructure
 
@@ -239,11 +253,22 @@ see paper-b for something that used engaging -- feel free to update the skill to
   - Engaging's monthly maintenance (2026-10-20 00:00–21:00) blocked the 24 h jobs from starting, so their time limit was lowered to 4 h with `scontrol update` (jobs 26368696–26368716). `fit_model.slurm` still asks for 24 h, which a fresh fit needs.
   - All 17 jobs finished (8–19 min per LOO, peak memory about 76 GB, one at 87 GB). All 16 goal-C fits now have LOO, with no Pareto k > 0.7. The fits were copied to `analysis/models/full/` locally.
   - Report: `analysis/summarise_prereg_fits.R` summarises each fit once into `analysis/models/full_summaries/` (about 1 min per fit), and `analysis/prereg_models.Rmd` renders from the summaries (about 20 s). It describes the models and shows the convergence, goal-B reliabilities, goal-C slopes, binned posterior predictions against the observed means, simulated RT distributions, and LOO comparisons.
+- 2026-10-19: goal D code (see goal D above). Local test on the 20 test children: the younger-half best model sampled in 5.3 min (max R-hat 1.001, no divergences) and was fit to exactly the younger half's rows; its LOO was killed for memory locally (about 4 GB free), so LOO is left to the cluster, where the same `add_loo()` ran for goal C. The age model sampled in 13 min (max R-hat 1.002, no divergences).
+  - Submitted the 33 goal D jobs on Engaging (`submit_all.sh d`; jobs 26420019–26420107), with the same 8000 iterations / 4000 warmup and 128 GB. Monthly maintenance (2026-10-20 00:00–21:00) blocked 24 h jobs from starting, so the 32 half-data jobs' time limit was lowered to 4 h with `scontrol update`; 11 started that evening. The full-data age model (`d_age_interaction`) kept 24 h and waits for maintenance to end. A half job that hits 4 h is killed with nothing saved and has to be resubmitted.
+  - Next: `rsync -av engaging:kid-maze-passages/analysis/models/goal_d/ analysis/models/goal_d/`, then `Rscript analysis/summarise_prereg_fits.R d` and render `analysis/prereg_goal_d.Rmd`.
+- 2026-10-19 (evening): all 32 half-data jobs completed (`sacct` COMPLETED; 37–50 min each, under the 4 h limit). Max R-hat 1.003–1.032, no divergences, no Pareto k > 0.7 (max 0.32). Copied back to `analysis/models/goal_d/` and summarised into `analysis/models/goal_d_summaries/` with `summarise_prereg_fits.R`'s functions (its `d` mode needs all 33 fits, so it was run through a one-off driver; the summaries have the same provenance, so `summarise_prereg_fits.R d` skips them later). All 32 passed `check_fit` (settings, rows = that half's rows, LOO present).
+  - Preliminary split-half results (from the summaries, not yet in the rendered report):
+    - The best model is the same in both halves, and the same as on all the data: lognormal; surprisal, Zipf frequency, length (`c_rt-log_pred-log_freq-log_len-linear`).
+    - Log length is close behind in both halves: ELPD −1.9 ± 7.9 (younger), −11.5 ± 10.0 (older).
+    - Surprisal beats probability in every matched pair in both halves (by 197–228 younger, 335–405 older). Log RT beats linear RT by about 9,500 (younger) and 14,000 (older).
+    - Zipf beats raw frequency by more than 2 SE in 4 of 8 pairs in the older half and 1 of 8 in the younger; linear length beats log length by more than 2 SE in 7 of 8 (older) and 4 of 8 (younger). The younger half has fewer children and words (76 / 38,502 vs. 91 / 47,261), so smaller ELPD differences there partly reflect less data.
+    - Slopes of the best model (log ms per SD), younger vs. older: surprisal 0.083 vs. 0.089, Zipf frequency 0.012 vs. 0.013, length 0.048 vs. 0.052; intercept 7.07 vs. 6.96 (older children faster).
+  - Still pending: `d_age_interaction` (job 26420107, 24 h limit), waiting for maintenance to end (2026-10-20 21:00).
 
 ## Suggested order
 
 1. Decide D1, D2, D13 and D14. Write out the analysis sample and the small goal-A additions.
 2. Decide D3–D5, then run the goal-B two-task model (it doesn't depend on goal C if D5 keeps lognormal). Start with a test fit on a subset for timing.
 3. Decide D6–D11. Fit the goal-C grid and compare (D7).
-4. Goal D (D12): refit the winning C models within age halves, then add the age interaction.
+4. Goal D (D12): refit all 16 goal C models within each age half (decided 2026-10-19, see goal D above), then add the age interaction.
 5. Write `prereg_analyses.Rmd`, with a deviations section built from D1 and anything that comes up later.

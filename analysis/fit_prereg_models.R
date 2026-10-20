@@ -4,12 +4,15 @@
 #   Rscript analysis/fit_prereg_models.R test          # goal B + two goal C models on
 #                                                      # TEST_N_CHILDREN children, with
 #                                                      # timing and LOO memory checks
-#   Rscript analysis/fit_prereg_models.R list          # print the names of the full models
+#   Rscript analysis/fit_prereg_models.R list          # print the names of the goal B and C models
+#   Rscript analysis/fit_prereg_models.R list-d        # print the names of the goal D models
 #   Rscript analysis/fit_prereg_models.R model <name>  # fit one full model (one cluster job)
 #
 # The full models are fit on Engaging, one job per model; see analysis/cluster/.
 # Each goal C fit has its PSIS-LOO stored in the saved .rds (fit$criteria$loo),
-# for loo_compare() across the 16 models.
+# for loo_compare() across the 16 models. Goal D refits the 16 goal C models
+# within each age half (also with LOO), and fits the best goal C model with a
+# continuous age interaction; its fits go to analysis/models/goal_d/.
 #
 # Reads data_clean/model_data.csv (written by analysis/make_model_data.R).
 # brms refits a saved model only if its data, formula, or priors changed
@@ -62,10 +65,15 @@ GAUSSIAN_PRIORS <- c(
 read_model_data <- function() {
   model_data <- read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)
   stopifnot(!anyNA(model_data), all(PREDICTOR_COLUMNS %in% names(model_data)))
+  # Age in years, centered on the mean age of the children (not of the words,
+  # which would weight children who have more words), for goal D.
+  mean_child_age_months <- mean(distinct(model_data, child, age_months)$age_months)
   model_data |>
-    # z-score every predictor over the full data, so test fits use the same scaling
+    # z-score every predictor over the full data, so test fits and the goal D
+    # age halves use the same scaling as the full goal C fits
     mutate(across(all_of(PREDICTOR_COLUMNS), \(x) as.vector(scale(x)), .names = "{.col}_z"),
-           story = factor(story, levels = c("dinosaurs", "whales")))
+           story = factor(story, levels = c("dinosaurs", "whales")),
+           age_c = (age_months - mean_child_age_months) / 12)
 }
 
 # Goal B: Haller et al. (2026) Eq. 5, with the two stories as the two "sessions".
@@ -151,7 +159,49 @@ add_loo <- function(fit) {
   fit
 }
 
+# Goal D (prereg_plan.md, D12/F6). (1) The 16 goal C models refit within each
+# age half (split at AGE_SPLIT_MONTHS in make_model_data.R), to see whether the
+# best functional form differs by age. (2) The best goal C model by LOO
+# (prereg_models.Rmd) with centered age (years) interacting with each predictor.
+# Age varies between children only, so it gets no by-child slope.
+AGE_HALVES <- c("younger", "older")
+goal_d_half_specs <- goal_c_specs |>
+  rename(c_name = name) |>
+  cross_join(tibble(age_half = AGE_HALVES)) |>
+  mutate(name = str_c("d_", age_half, "_", c_name))
+
+GOAL_D_AGE_NAME <- "d_age_interaction"
+BEST_GOAL_C_NAME <- "c_rt-log_pred-log_freq-log_len-linear"
+goal_d_age_formula <- bf(
+  rt ~ 1 + (surprisal_z + zipf_frequency_z + length_z) * age_c +
+    (1 + surprisal_z + zipf_frequency_z + length_z | child)
+)
+# The age model must be the best goal C model plus age: same predictors and RT scale.
+stopifnot(
+  identical(goal_c_specs |> filter(name == BEST_GOAL_C_NAME) |>
+              select(rt_scale, predictability, frequency, length) |> as.list(),
+            list(rt_scale = "log", predictability = "surprisal", frequency = "zipf_frequency",
+                 length = "length"))
+)
+
 full_model_names <- c(GOAL_B_NAME, goal_c_specs$name)
+goal_d_model_names <- c(goal_d_half_specs$name, GOAL_D_AGE_NAME)
+
+# One goal D model: a goal C model on one age half (with LOO), or the age
+# interaction model on all the data.
+fit_goal_d <- function(name, data, set) {
+  if (name == GOAL_D_AGE_NAME) {
+    return(fit_model(name, goal_d_age_formula, rt_scale = "log", data = data, set = set))
+  }
+  spec <- goal_d_half_specs |> filter(name == !!name)
+  stopifnot(nrow(spec) == 1)
+  half_data <- data |> filter(age_half == spec$age_half)
+  message("Age half '", spec$age_half, "': ", nrow(half_data), " words from ",
+          n_distinct(half_data$child), " children")
+  fit <- fit_model(name, goal_c_formula(spec$predictability, spec$frequency, spec$length),
+                   spec$rt_scale, half_data, set = set)
+  add_loo(fit)
+}
 
 fit_one_full_model <- function(name, data) {
   if (name == GOAL_B_NAME) {
@@ -159,8 +209,11 @@ fit_one_full_model <- function(name, data) {
   } else if (name %in% goal_c_specs$name) {
     fit <- run_goal_c(data, set = "full", specs = goal_c_specs |> filter(name == !!name))[[1]]
     add_loo(fit)
+  } else if (name %in% goal_d_model_names) {
+    fit_goal_d(name, data, set = "goal_d")
   } else {
-    stop("Unknown model '", name, "'. Valid names:\n", str_flatten(full_model_names, "\n"))
+    stop("Unknown model '", name, "'. Valid names:\n",
+         str_flatten(c(full_model_names, goal_d_model_names), "\n"))
   }
 }
 
@@ -184,6 +237,10 @@ main <- function(which, model_name = NULL) {
     writeLines(full_model_names)
     return(invisible())
   }
+  if (which == "list-d") {
+    writeLines(goal_d_model_names)
+    return(invisible())
+  }
   model_data <- read_model_data()
   if (which == "test") {
     set.seed(TEST_SEED)
@@ -198,16 +255,19 @@ main <- function(which, model_name = NULL) {
                                               length == "log_length"))
     check_loo(readRDS(here("analysis", "models", "test", "c_rt-log_pred-log_freq-log_len-log.rds")),
               n_full_rows = nrow(model_data))
+    # goal D: the best goal C model on the younger half, and the age model
+    fit_goal_d(str_c("d_younger_", BEST_GOAL_C_NAME), test_data, set = "test")
+    fit_goal_d(GOAL_D_AGE_NAME, test_data, set = "test")
   } else if (which == "model") {
     message("Full data: ", nrow(model_data), " words from ", n_distinct(model_data$child), " children")
     fit_one_full_model(model_name, model_data)
   } else {
-    stop("Unknown argument '", which, "'; use test, list, or model <name>.")
+    stop("Unknown argument '", which, "'; use test, list, list-d, or model <name>.")
   }
 }
 
 args <- commandArgs(trailingOnly = TRUE)
-usage <- "Usage: Rscript analysis/fit_prereg_models.R test | list | model <name>"
+usage <- "Usage: Rscript analysis/fit_prereg_models.R test | list | list-d | model <name>"
 if (length(args) == 0 || length(args) > 2) stop(usage)
 if ((args[1] == "model") != (length(args) == 2)) stop(usage)
 main(args[1], model_name = if (length(args) == 2) args[2] else NULL)

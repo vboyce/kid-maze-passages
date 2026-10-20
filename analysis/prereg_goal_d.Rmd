@@ -1,0 +1,263 @@
+---
+title: "Pre-registered models: goal D (relationship with age)"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+<!--
+Reports the goal D brms fits made by analysis/fit_prereg_models.R on Engaging
+(names: Rscript analysis/fit_prereg_models.R list-d), from the per-fit
+summaries made by analysis/summarise_prereg_fits.R. Run that first:
+  Rscript analysis/summarise_prereg_fits.R d
+  Rscript -e 'rmarkdown::render("analysis/prereg_goal_d.Rmd")'
+Stops if a summary is missing, or is stale: its fit file in analysis/models/goal_d/
+or data_clean/model_data.csv changed since it was made. Also reads the goal C
+summaries (analysis/models/full_summaries/), to check which goal C model is best.
+Plan, decisions and deviations: analysis/prereg_plan.md (goal D).
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(here)
+library(loo)
+library(knitr)
+
+theme_set(theme_minimal(base_size = 12) +
+            theme(panel.grid.minor = element_blank(), panel.spacing.x = unit(1.5, "lines")))
+# Categorical palette (dataviz reference palette, slots 1-2, as in prereg_models.Rmd).
+AGE_HALF_COLORS <- c(younger = "#2a78d6", older = "#eb6834")
+
+DATA_FILE <- here("data_clean", "model_data.csv")
+GOAL_C_SUMMARY_DIR <- here("analysis", "models", "full_summaries")
+FIT_DIR <- here("analysis", "models", "goal_d")
+SUMMARY_DIR <- here("analysis", "models", "goal_d_summaries")
+
+model_data <- read_csv(DATA_FILE, show_col_types = FALSE)
+stopifnot(!anyNA(model_data), setequal(unique(model_data$age_half), names(AGE_HALF_COLORS)))
+```
+
+```{r model-names}
+AGE_MODEL_NAME <- "d_age_interaction"
+# The goal C model the age model is built on (fit_prereg_models.R, BEST_GOAL_C_NAME).
+AGE_MODEL_BASE <- "c_rt-log_pred-log_freq-log_len-linear"
+
+half_specs <- tibble(name = str_remove(list.files(FIT_DIR, pattern = "^d_(younger|older)_.*\\.rds$"),
+                                       "\\.rds$")) |>
+  extract(name, into = c("age_half", "c_name", "rt_scale", "pred_scale", "freq_scale", "len_scale"),
+          regex = "^d_(younger|older)_(c_rt-(linear|log)_pred-(linear|log)_freq-(linear|log)_len-(linear|log))$",
+          remove = FALSE)
+stopifnot(nrow(half_specs) == 32, !anyNA(half_specs),
+          all(count(half_specs, age_half)$n == 16),
+          nrow(distinct(half_specs, age_half, rt_scale, pred_scale, freq_scale, len_scale)) == 32,
+          file.exists(file.path(FIT_DIR, str_c(AGE_MODEL_NAME, ".rds"))))
+
+RT_LABELS <- c(linear = "RT (Gaussian)", log = "log RT (lognormal)")
+PRED_LABELS <- c(linear = "probability", log = "surprisal")
+FREQ_LABELS <- c(linear = "frequency per billion", log = "Zipf frequency")
+LEN_LABELS <- c(linear = "length", log = "log length")
+
+half_specs <- half_specs |>
+  mutate(age_half = factor(age_half, levels = names(AGE_HALF_COLORS)),
+         rt_label = factor(RT_LABELS[rt_scale], levels = RT_LABELS),
+         predictors_label = str_c(PRED_LABELS[pred_scale], ", ", FREQ_LABELS[freq_scale], ", ",
+                                  LEN_LABELS[len_scale]))
+```
+
+```{r load-summaries}
+# Reads one fit's summary, and stops if it is stale: made from another version
+# of the fit file or the data.
+read_summary <- function(name, summary_dir, fit_dir) {
+  summary_file <- file.path(summary_dir, str_c(name, ".rds"))
+  if (!file.exists(summary_file)) {
+    stop(name, ": no summary in ", summary_dir, ". Run Rscript analysis/summarise_prereg_fits.R",
+         if (summary_dir == SUMMARY_DIR) " d")
+  }
+  fit_summary <- readRDS(summary_file)
+  provenance <- fit_summary$provenance
+  stale <- c(
+    fit = provenance$fit_md5 != unname(tools::md5sum(file.path(fit_dir, str_c(name, ".rds")))),
+    data = provenance$data_md5 != unname(tools::md5sum(DATA_FILE))
+  )
+  if (any(stale)) {
+    stop(name, ": summary is stale (", str_flatten(names(stale)[stale], ", "),
+         " changed). Rerun Rscript analysis/summarise_prereg_fits.R")
+  }
+  fit_summary
+}
+
+halves <- map(set_names(half_specs$name), \(n) read_summary(n, SUMMARY_DIR, FIT_DIR))
+age_model <- read_summary(AGE_MODEL_NAME, SUMMARY_DIR, FIT_DIR)
+stopifnot(map_lgl(halves, \(s) !is.null(s$loo)))
+
+# The age model must be built on the best goal C model (by LOO, on all the data).
+goal_c_names <- str_remove(list.files(GOAL_C_SUMMARY_DIR, pattern = "^c_.*\\.rds$"), "\\.rds$")
+stopifnot(length(goal_c_names) == 16)
+goal_c_loos <- map(set_names(goal_c_names),
+                   \(n) read_summary(n, GOAL_C_SUMMARY_DIR, here("analysis", "models", "full"))$loo)
+best_goal_c <- rownames(loo_compare(goal_c_loos))[1]
+if (best_goal_c != AGE_MODEL_BASE) {
+  stop("The age model is built on ", AGE_MODEL_BASE, ", but the best goal C model is ", best_goal_c)
+}
+
+# All fits have the same sampler settings (summarise_prereg_fits.R checks them).
+settings <- age_model$provenance$settings
+stopifnot(map_lgl(halves, \(s) identical(s$provenance$settings, settings)))
+```
+
+# The data and the models
+
+Pre-registered (`analysis/preregistration.md`, goal D):
+
+1. "We will do age split half and repeat C to determine if the best fitting functional forms differ by age."
+2. "Using the best fitting of the models from C, we will add age as a (continuous) interaction term."
+
+How these are carried out is in `analysis/prereg_plan.md` (goal D; decisions D12 and F6).
+
+The data are the same as for goals B and C (`data_clean/model_data.csv`). The children are split at 10.5 years (126 months; children aged exactly 126 months are in the older half):
+
+```{r halves-table}
+model_data |>
+  summarize(children = n_distinct(child), words = n(),
+            youngest = min(age_months) / 12, oldest = max(age_months) / 12, .by = age_half) |>
+  mutate(age_half = factor(age_half, levels = names(AGE_HALF_COLORS))) |>
+  arrange(age_half) |>
+  kable(digits = 1, col.names = c("age half", "children", "words", "youngest (years)", "oldest (years)"))
+```
+
+**Split half.** Each of the 16 goal C models (2 RT scales × 2 scales for each of the 3 predictors) is refit to each half, and the models are compared by PSIS-LOO within each half. The predictors keep their z-scoring from the full data, so slopes are on the same scale in both halves and in goal C. The two halves are different data, so ELPDs compare only within a half.
+
+**Age interaction.** The best goal C model by LOO (`r AGE_MODEL_BASE`: lognormal; surprisal, Zipf frequency, and length) on all the data, with age interacting with each predictor. Age is in years, centered on the children's mean age. It varies only between children, so it has no by-child slope:
+
+```{r age-formula, comment = ""}
+print(age_model$formula)
+```
+
+All fits have 4 chains of `r settings$expected_iter` iterations, including `r settings$expected_warmup` warmup, and the same priors as goal C (`prereg_models.Rmd`).
+
+# Convergence
+
+The worst R-hat and the lowest bulk and tail effective sample sizes over all parameters, for each fit.
+
+```{r convergence}
+map_dfr(c(halves, set_names(list(age_model), AGE_MODEL_NAME)), "diagnostics", .id = "name") |>
+  kable(digits = c(0, 3, 0, 0, 0, 0),
+        col.names = c("model", "max R-hat", "parameter with max R-hat", "min bulk ESS",
+                      "min tail ESS", "divergent transitions"))
+```
+
+# Split half: does the best functional form differ by age?
+
+```{r loo-halves}
+pareto <- imap_dfr(halves, \(s, name) tibble(
+  name = name,
+  max_pareto_k = max(s$loo$diagnostics$pareto_k),
+  n_high_k = sum(s$loo$diagnostics$pareto_k > 0.7)
+))
+loo_halves <- half_specs |>
+  group_by(age_half) |>
+  group_modify(\(specs, key) loo_compare(map(halves[specs$name], "loo")) |>
+                 as_tibble(rownames = "name") |>
+                 mutate(across(c(elpd_diff, se_diff, elpd_loo, se_elpd_loo, p_loo), as.numeric))) |>
+  ungroup() |>
+  left_join(select(half_specs, name, c_name, rt_label, predictors_label), by = "name") |>
+  left_join(pareto, by = "name")
+best_by_half <- loo_halves |> filter(elpd_diff == 0)
+stopifnot(nrow(best_by_half) == 2)
+```
+
+The best model in each half:
+
+```{r best-by-half}
+best_by_half |>
+  select(age_half, rt_label, predictors_label, c_name) |>
+  kable(col.names = c("age half", "RT scale", "predictor scales", "model"))
+```
+
+On all the data, the best goal C model was `r best_goal_c`. Every fit's highest Pareto $k$ is `r round(max(pareto$max_pareto_k), 2)` or lower, and `r sum(pareto$n_high_k)` observations in total have $k$ > 0.7.
+
+All 16 models in each half, against that half's best model:
+
+```{r loo-halves-table}
+loo_halves |>
+  select(age_half, rt_label, predictors_label, elpd_diff, se_diff, elpd_loo, p_loo, max_pareto_k) |>
+  kable(digits = c(0, 0, 0, 1, 1, 1, 1, 2),
+        col.names = c("age half", "RT scale", "predictor scales", "ELPD difference",
+                      "SE of difference", "ELPD", "p_loo", "max Pareto k"))
+```
+
+As in goal C, the two RT scales are far apart, which hides the differences within each. So here each RT scale is ranked on its own within each half, against its best model. The bars are ±2 SE of the difference.
+
+```{r loo-halves-within-rt, fig.height = 6, fig.width = 10}
+half_specs |>
+  group_by(age_half, rt_scale) |>
+  group_modify(\(specs, key) loo_compare(map(halves[specs$name], "loo")) |>
+                 as_tibble(rownames = "name") |>
+                 mutate(across(c(elpd_diff, se_diff), as.numeric))) |>
+  ungroup() |>
+  left_join(select(half_specs, name, rt_label, predictors_label), by = "name") |>
+  ggplot(aes(x = elpd_diff, xmin = elpd_diff - 2 * se_diff, xmax = elpd_diff + 2 * se_diff,
+             y = fct_reorder(predictors_label, elpd_diff), color = age_half, shape = age_half)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(size = 0.3, linewidth = 0.8, position = position_dodge(width = 0.6)) +
+  facet_wrap(~ rt_label, scales = "free_x") +
+  scale_color_manual(values = AGE_HALF_COLORS) +
+  labs(x = "ELPD difference from the best model of that RT scale and age half (±2 SE)", y = NULL,
+       color = "Age half", shape = "Age half") +
+  theme(legend.position = "top")
+```
+
+## Slopes of the best goal C model in each half
+
+The population-level slopes of `r AGE_MODEL_BASE` fit to each half, with 95% intervals (log ms per SD of the predictor).
+
+```{r half-slopes, fig.height = 3, fig.width = 8}
+SLOPE_LABELS <- c(surprisal_z = "surprisal", zipf_frequency_z = "Zipf frequency", length_z = "length")
+half_slopes <- half_specs |>
+  filter(c_name == AGE_MODEL_BASE) |>
+  mutate(population = map(name, \(n) halves[[n]]$population)) |>
+  select(age_half, population) |>
+  unnest(population) |>
+  filter(term %in% names(SLOPE_LABELS)) |>
+  mutate(term = factor(SLOPE_LABELS[term], levels = SLOPE_LABELS))
+stopifnot(nrow(half_slopes) == 6)
+
+ggplot(half_slopes, aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = fct_rev(term),
+                        color = age_half, shape = age_half)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(size = 0.3, linewidth = 0.8, position = position_dodge(width = 0.5)) +
+  scale_color_manual(values = AGE_HALF_COLORS) +
+  labs(x = "slope (log ms per SD; posterior mean, 95% interval)", y = NULL,
+       color = "Age half", shape = "Age half") +
+  theme(legend.position = "top")
+
+half_slopes |>
+  select(age_half, term, Estimate, Est.Error, Q2.5, Q97.5) |>
+  kable(digits = 3, col.names = c("age half", "predictor", "estimate", "SE", "2.5%", "97.5%"))
+```
+
+# Age as a continuous interaction
+
+The population-level effects of the age model. The intercept and main effects are at the children's mean age; `age_c` is the change in log RT per year of age, and each `:age_c` term is the change in that predictor's slope per year.
+
+```{r age-model-table}
+age_model$population |>
+  kable(digits = 4, col.names = c("term", "estimate", "SE", "2.5%", "97.5%"))
+```
+
+```{r age-interactions, fig.height = 3, fig.width = 8}
+INTERACTION_LABELS <- c(`surprisal_z:age_c` = "surprisal × age",
+                        `zipf_frequency_z:age_c` = "Zipf frequency × age",
+                        `length_z:age_c` = "length × age")
+age_interactions <- age_model$population |>
+  filter(term %in% names(INTERACTION_LABELS)) |>
+  mutate(term = factor(INTERACTION_LABELS[term], levels = INTERACTION_LABELS))
+stopifnot(nrow(age_interactions) == 3)
+
+ggplot(age_interactions, aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = fct_rev(term))) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(color = AGE_HALF_COLORS[["younger"]], size = 0.3, linewidth = 0.8) +
+  labs(x = "change in slope per year of age (log ms per SD; posterior mean, 95% interval)", y = NULL)
+```

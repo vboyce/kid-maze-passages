@@ -52,3 +52,13 @@ stopifnot(
 write_csv(nsmaze, here("data_clean", "nsmaze_maze.csv"))
 message("Wrote ", nrow(nsmaze), " words from ", n_distinct(nsmaze$subject),
         " participants to data_clean/nsmaze_maze.csv")
+
+# The story texts, in the format of data_clean/passages.csv, for
+# analysis/word_predictors.py. Every reader of a story saw the same words.
+nsmaze_passages <- nsmaze |>
+  distinct(topic = story, sentence, word_position = word_num + 1L, word) |>
+  arrange(topic, sentence, word_position)
+stopifnot(!anyDuplicated(select(nsmaze_passages, topic, sentence, word_position)))
+write_csv(nsmaze_passages, here("data_clean", "nsmaze_passages.csv"))
+message("Wrote ", nrow(nsmaze_passages), " words of ", n_distinct(nsmaze_passages$topic),
+        " stories to data_clean/nsmaze_passages.csv")

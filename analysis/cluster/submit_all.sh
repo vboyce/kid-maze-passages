@@ -1,20 +1,28 @@
 #!/bin/bash
-# Submit one fit_model.slurm job per pre-registered model (goal B + 16 goal C).
-# Run from the repo root on the cluster:
-#   bash analysis/cluster/submit_all.sh
+# Submit one fit_model.slurm job per pre-registered model. Run from the repo
+# root on the cluster:
+#   bash analysis/cluster/submit_all.sh        # goal B + the 16 goal C models (17 jobs)
+#   bash analysis/cluster/submit_all.sh d      # goal D: 16 goal C models x 2 age halves,
+#                                              # plus the age-interaction model (33 jobs)
 #
 # Copying to and from Engaging, from the repo root on the local machine:
 #   rsync -avR analysis/fit_prereg_models.R analysis/cluster/ data_clean/model_data.csv \
 #     kid-maze-passages.Rproj engaging:kid-maze-passages/
 #   rsync -av engaging:kid-maze-passages/analysis/models/full/ analysis/models/full/
+#   rsync -av engaging:kid-maze-passages/analysis/models/goal_d/ analysis/models/goal_d/
 
 set -eo pipefail
 source analysis/cluster/env.sh
 mkdir -p analysis/cluster/logs
-model_names=$(Rscript analysis/fit_prereg_models.R list)
+case "${1:-}" in
+  "") list_command=list; expected_models=17 ;;
+  d) list_command=list-d; expected_models=33 ;;
+  *) echo "Usage: bash analysis/cluster/submit_all.sh [d]" >&2; exit 1 ;;
+esac
+model_names=$(Rscript analysis/fit_prereg_models.R "$list_command")
 n_models=$(echo "$model_names" | wc -l)
-if [ "$n_models" -ne 17 ]; then
-  echo "ERROR: expected 17 model names, got $n_models" >&2
+if [ "$n_models" -ne "$expected_models" ]; then
+  echo "ERROR: expected $expected_models model names, got $n_models" >&2
   exit 1
 fi
 # Every job links against CmdStan's main_threads.o. If it doesn't exist yet,

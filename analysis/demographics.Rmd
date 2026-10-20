@@ -1,0 +1,411 @@
+---
+title: "Who took part: study 1 demographics and the CHS population"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+<!--
+Demographics of the study 1 (expt-1) families and children, how they compare
+with the families we kept, with US and Cambridge children, and with other
+published child samples. Background and sources: analysis/chs_population_notes.md.
+
+Reads:
+  data/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
+      snapshot per response (identifiable; gitignored), and its -dict.csv
+  data/participant_key.csv                   response uuid -> session/child/family
+  data_clean/sessions.csv, data_clean/model_data.csv
+  analysis/demographic_benchmarks.csv        census benchmarks, with sources
+Only aggregates are reported; free-text answers are never printed.
+  Rscript -e 'rmarkdown::render("analysis/demographics.Rmd")'
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(here)
+
+theme_set(theme_minimal(base_size = 12) + theme(panel.grid.minor = element_blank()))
+# Categorical palette slots 1-4 (validated with the dataviz palette checker).
+POPULATION_COLORS <- c("our US families" = "#2a78d6", "US" = "#eb6834",
+                       "Cambridge" = "#1baf7a", "Middlesex County" = "#eda100")
+POPULATION_SHAPES <- c("our US families" = 16, "US" = 17, "Cambridge" = 15, "Middlesex County" = 18)
+FISHER_SIMULATIONS <- 1e5
+set.seed(2026)
+
+snapshots <- read_csv(here("data", "10-19-2026-demographic-snapshots.csv"),
+                      col_types = cols(.default = "c"))
+dictionary <- read_csv(here("data", "10-19-2026-demographic-snapshots-dict.csv"), show_col_types = FALSE)
+key <- read_csv(here("data", "participant_key.csv"), show_col_types = FALSE)
+sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
+kept_sessions <- unique(read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)$session)
+benchmarks <- read_csv(here("analysis", "demographic_benchmarks.csv"), show_col_types = FALSE)
+
+stopifnot(
+  # one snapshot per response, and every response in our key
+  nrow(snapshots) == nrow(key), setequal(snapshots$response__uuid, key$response_uuid),
+  setequal(key$session, sessions$session),
+  identical(names(snapshots), dictionary$column)
+)
+```
+
+```{r families}
+# Family status: kept if any of the family's sessions is in the analysis
+# sample; otherwise "finished, excluded" if any session read both stories;
+# otherwise "did not finish".
+family_status <- sessions |>
+  summarize(any_kept = any(session %in% kept_sessions), any_finished = any(finished_reading),
+            .by = family) |>
+  mutate(status = case_when(any_kept ~ "kept",
+                            any_finished ~ "finished, excluded",
+                            TRUE ~ "did not finish"),
+         kept = status == "kept")
+
+# Free-text "How did you hear about Lookit?" coded by keyword. The order of the
+# rules matters: the first match wins.
+code_referrer <- function(text) {
+  r <- str_to_lower(str_squish(text))
+  case_when(
+    is.na(r) | r %in% c("n/a", "i don't remember.", "created it") ~ "blank or unclear",
+    str_detect(r, "facebook|fwcebook|^fb$|social media|twitter|blog") ~ "Facebook / social media",
+    str_detect(r, "friend|sister|brother|family|coworker|word of mouth") ~ "friend / family",
+    str_detect(r, "children helping science|childrenhelpingscience") ~ "CHS itself",
+    str_detect(r, "google|internet search|^online$") ~ "web search / online",
+    str_detect(r, "nyu|stanford|mit|lab|cdl|rutgers|ubc|maryland|southern california|upenn|uchicago|yale|research|study|survey|parent list") ~ "another lab / study",
+    str_detect(r, "^email$|outlook email") ~ "email (unspecified)",
+    TRUE ~ "other organization"
+  )
+}
+
+EDUCATION_LEVELS <- c(some = "some high school", hs = "high school / GED", col = "some college",
+                      assoc = "2-year degree", bach = "4-year degree",
+                      grad = "some graduate school", prof = "graduate / professional degree")
+
+# One row per family: the snapshot from the family's earliest response.
+families <- snapshots |>
+  left_join(select(key, response_uuid, session, family, date_created),
+            by = c("response__uuid" = "response_uuid")) |>
+  arrange(family, date_created) |>
+  distinct(family, .keep_all = TRUE) |>
+  left_join(family_status, by = "family") |>
+  mutate(
+    referrer = code_referrer(demographic__lookit_referrer),
+    education = factor(EDUCATION_LEVELS[demographic__education_level], levels = EDUCATION_LEVELS),
+    # ">200000" counts as 200000; "na" (prefer not to answer) is missing.
+    income = as.numeric(str_remove(na_if(demographic__annual_income, "na"), "^>"))
+  )
+stopifnot(nrow(families) == n_distinct(sessions$family), !anyNA(families$status))
+
+# Race/ethnicity is multi-select, and some category names contain commas, so
+# each category is matched by its full name.
+RACE_CATEGORIES <- c("White", "Hispanic, Latino, or Spanish origin", "Black or African American",
+                     "Asian", "American Indian or Alaska Native", "Middle Eastern or North African",
+                     "Native Hawaiian or Other Pacific Islander", "Another race, ethnicity, or origin")
+race_answer <- families$demographic__us_race_ethnicity_identification
+race_flags <- map(set_names(RACE_CATEGORIES), \(category) str_detect(race_answer, fixed(category)))
+leftover <- reduce(RACE_CATEGORIES, \(text, category) str_remove(text, fixed(category)),
+                   .init = na.omit(race_answer))
+stopifnot("race answers contain an unknown category" = all(str_remove_all(leftover, "[,\\s]") == ""))
+families <- bind_cols(families, as_tibble(race_flags) |> rename_with(\(x) str_c("race: ", x)))
+
+n_families <- nrow(families)
+n_kept <- sum(families$kept)
+```
+
+# The data
+
+CHS asks every parent an optional demographic survey when they join, and lets them update it. Researchers can download it as one *snapshot* per response: the answers as they stood when the family did the study. Each family counts once here, using the snapshot from its first response, so siblings and repeat sessions aren't counted twice.
+
+`r nrow(snapshots)` responses from `r n_families` families matched our participant key. Families are grouped as:
+
+* **kept:** at least one child is in the analysis sample;
+* **finished, excluded:** read both stories, but no child made the sample (mostly the 80% accuracy cutoff);
+* **did not finish.**
+
+```{r status-counts}
+count(families, status) |>
+  mutate(status = factor(status, levels = c("kept", "finished, excluded", "did not finish"))) |>
+  arrange(status) |>
+  knitr::kable(col.names = c("group", "families"))
+```
+
+<details><summary>The fields in the download (from CHS's data dictionary)</summary>
+
+```{r dictionary}
+dictionary |>
+  filter(str_starts(column, "demographic__")) |>
+  knitr::kable()
+```
+
+</details>
+
+# The children
+
+From the session data (child-level fields in the CHS response export), counting each child once, at their first session.
+
+```{r children}
+children <- sessions |>
+  arrange(child, session_number) |>
+  distinct(child, .keep_all = TRUE) |>
+  left_join(sessions |> summarize(kept = any(session %in% kept_sessions), .by = child), by = "child")
+
+children |>
+  summarize(children = n(),
+            `median age (years)` = round(median(age_months) / 12, 1),
+            `age range (years)` = str_c(round(min(age_months) / 12, 1), "–", round(max(age_months) / 12, 1)),
+            girls = sum(gender == "f"), boys = sum(gender == "m"),
+            `English only` = sum(languages == "en", na.rm = TRUE),
+            `English plus another language` = sum(str_detect(languages, " "), na.rm = TRUE),
+            `languages not given` = sum(is.na(languages)),
+            `a condition entered` = sum(!is.na(conditions) & conditions != ""),
+            .by = kept) |>
+  mutate(kept = if_else(kept, "kept", "not kept")) |>
+  knitr::kable()
+```
+
+# The families
+
+Percentages are of the families who answered each question.
+
+```{r family-tables, results = "asis"}
+share_table <- function(var, label) {
+  answered <- families |> filter(!is.na(.data[[var]]), .data[[var]] != "na")
+  answered |>
+    count(value = .data[[var]]) |>
+    mutate(percent = round(100 * n / sum(n))) |>
+    knitr::kable(col.names = c(label, "families", "%"),
+                 caption = str_c(label, " (answered: ", nrow(answered), " of ", n_families, ")")) |>
+    print()
+}
+share_table("demographic__country", "country")
+share_table("demographic__density", "area")
+share_table("demographic__number_of_guardians", "parents/guardians the children live with")
+share_table("demographic__parent_gender", "responding parent's gender")
+share_table("demographic__parent_age", "responding parent's age")
+share_table("education", "responding parent's education")
+```
+
+US families come from `r n_distinct(na.omit(families$demographic__state))` states.
+
+```{r race}
+n_race <- sum(!is.na(race_answer))
+families |>
+  filter(!is.na(demographic__us_race_ethnicity_identification)) |>
+  summarize(across(starts_with("race: "), sum)) |>
+  pivot_longer(everything(), names_to = "category", values_to = "families") |>
+  mutate(category = str_remove(category, "^race: "), percent = round(100 * families / n_race)) |>
+  arrange(desc(families)) |>
+  knitr::kable(caption = str_c("Race/ethnicity of anyone in the child's immediate family, tick all that apply (answered: ",
+                               n_race, " of ", n_families, "; ",
+                               sum(rowSums(as_tibble(race_flags)) > 1, na.rm = TRUE),
+                               " families ticked more than one)"))
+```
+
+```{r income}
+families |>
+  filter(!is.na(income)) |>
+  summarize(families = n(), median_band = scales::comma(median(income)),
+            under_50k = round(100 * mean(income < 50000)),
+            `200k_or_more` = round(100 * mean(income >= 200000))) |>
+  knitr::kable(col.names = c("families answering", "median band (lower bound, $)", "% under $50k",
+                             "% $200k or more"),
+               caption = str_c("Annual family income. Bands are coded by their lower bound; over $200k as $200k. ",
+                               sum(is.na(families$income)), " families didn't give an income."))
+```
+
+## How families heard about CHS
+
+The survey asks "How did you hear about Lookit?" once, when the family fills it in, so this is how they first came to CHS, not how they found our study. The free-text answers are coded by keyword (the rules are in the `code_referrer()` function in this report's source).
+
+```{r referrer}
+families |>
+  count(referrer, sort = TRUE) |>
+  mutate(percent = round(100 * n / sum(n))) |>
+  knitr::kable(col.names = c("source", "families", "%"))
+```
+
+## How long families had been on CHS
+
+Researchers can't see when a family joined CHS or how many other studies they've done. The closest proxy is when the family's survey snapshot was saved. The survey is filled in after joining and the date changes when it is updated, so the time from the snapshot to our session is a **minimum** for time on CHS, and the child's age at the snapshot is a **maximum** for their age when the family joined. This counts each child once, at their first session.
+
+```{r tenure}
+child_tenure <- snapshots |>
+  left_join(select(key, response_uuid, session, child, date_created),
+            by = c("response__uuid" = "response_uuid")) |>
+  left_join(select(sessions, session, age_days), by = "session") |>
+  mutate(snapshot_date = as.POSIXct(str_sub(demographic__date_created, 1, 19), tz = "UTC"),
+         years_on_chs = as.numeric(difftime(date_created, snapshot_date, units = "days")) / 365.25) |>
+  arrange(child, date_created) |>
+  distinct(child, .keep_all = TRUE) |>
+  mutate(age_at_snapshot = age_days / 365.25 - years_on_chs,
+         kept = session %in% kept_sessions)
+stopifnot(!anyNA(child_tenure$years_on_chs),
+          "a snapshot is dated after its response" = all(child_tenure$years_on_chs > -1 / 365.25),
+          "a snapshot is dated before the child's birth" = all(child_tenure$age_at_snapshot >= 0))
+
+child_tenure |>
+  mutate(time_on_chs = cut(years_on_chs, c(-Inf, 1 / 12, 1, 2, 4, Inf),
+                           labels = c("under 1 month", "1 month–1 year", "1–2 years", "2–4 years",
+                                      "4+ years"))) |>
+  count(time_on_chs) |>
+  mutate(percent = round(100 * n / sum(n))) |>
+  knitr::kable(col.names = c("time on CHS (at least)", "children", "%"))
+
+ggplot(child_tenure, aes(x = age_at_snapshot)) +
+  geom_histogram(binwidth = 1, boundary = 0, fill = POPULATION_COLORS[1], color = "white") +
+  labs(x = "Child's age when the family's survey snapshot was saved (years; at most their age at joining)",
+       y = "Children")
+```
+
+Median time on CHS: at least `r round(median(child_tenure$years_on_chs), 1)` years. Snapshot dates go back to `r format(min(as.POSIXct(str_sub(snapshots$demographic__date_created, 1, 19), tz = "UTC")), "%Y")`.
+
+# Kept vs. not kept
+
+Did dropping out and the exclusions change who is in the sample? Fisher's exact tests compare kept with not-kept families (simulated p-values for tables bigger than 2×2), and Wilcoxon tests compare them on education and income, as ordered scales. These are exploratory and uncorrected: about 15 tests in all, on a not-kept group of `r n_families - n_kept` families.
+
+```{r kept-vs-not}
+fisher_p <- function(x, kept) {
+  answered <- !is.na(x) & x != "na"
+  tab <- table(x[answered], kept[answered])
+  if (nrow(tab) < 2) return(NA_real_)
+  fisher.test(tab, simulate.p.value = nrow(tab) > 2, B = FISHER_SIMULATIONS)$p.value
+}
+compare_rows <- function(var, label) {
+  x <- families[[var]]
+  answered <- !is.na(x) & x != "na"
+  tibble(variable = label, value = as.character(x[answered]), kept = families$kept[answered]) |>
+    count(variable, value, kept) |>
+    mutate(percent = round(100 * n / sum(n)), .by = kept) |>
+    mutate(cell = str_c(percent, "% (", n, ")"), group = if_else(kept, "kept", "not kept")) |>
+    select(variable, value, group, cell) |>
+    pivot_wider(names_from = group, values_from = cell, values_fill = "0% (0)") |>
+    mutate(p = c(signif(fisher_p(x, families$kept), 2), rep(NA, n() - 1)))
+}
+
+bind_rows(
+  compare_rows("demographic__density", "area"),
+  compare_rows("demographic__number_of_guardians", "parents/guardians"),
+  compare_rows("demographic__parent_gender", "parent gender"),
+  compare_rows("demographic__parent_age", "parent age"),
+  compare_rows("referrer", "heard about CHS via")
+) |>
+  mutate(p = replace_na(as.character(p), "")) |>
+  knitr::kable(col.names = c("question", "answer", "kept", "not kept", "Fisher p"))
+
+families |>
+  filter(!is.na(demographic__us_race_ethnicity_identification)) |>
+  pivot_longer(starts_with("race: "), names_to = "category", values_to = "ticked") |>
+  # Output names differ from `kept`, so later expressions still see the column.
+  summarize(pct_kept = round(100 * mean(ticked[kept])), pct_not_kept = round(100 * mean(ticked[!kept])),
+            families = sum(ticked),
+            p = if (any(ticked)) signif(fisher.test(table(ticked, kept))$p.value, 2) else NA_real_,
+            .by = category) |>
+  mutate(category = str_remove(category, "^race: ")) |>
+  arrange(desc(families)) |>
+  knitr::kable(col.names = c("race/ethnicity (any family member)", "% of kept", "% of not kept",
+                             "families", "Fisher p"),
+               caption = str_c("Families answering: ",
+                               sum(families$kept & !is.na(race_answer)), " kept, ",
+                               sum(!families$kept & !is.na(race_answer)), " not kept"))
+
+ordinal_rows <- tibble(
+  measure = c("parent education", "family income"),
+  kept = c(str_c(round(100 * mean(families$education[families$kept] %in% EDUCATION_LEVELS[c("grad", "prof")], na.rm = TRUE)),
+                 "% some graduate school or more"),
+           str_c(round(100 * mean(families$income[families$kept] < 50000, na.rm = TRUE)), "% under $50k")),
+  not_kept = c(str_c(round(100 * mean(families$education[!families$kept] %in% EDUCATION_LEVELS[c("grad", "prof")], na.rm = TRUE)),
+                     "% some graduate school or more"),
+               str_c(round(100 * mean(families$income[!families$kept] < 50000, na.rm = TRUE)), "% under $50k")),
+  wilcoxon_p = c(signif(wilcox.test(as.numeric(education) ~ kept, families)$p.value, 2),
+                 signif(wilcox.test(income ~ kept, families)$p.value, 2))
+)
+knitr::kable(ordinal_rows, col.names = c("measure", "kept", "not kept", "Wilcoxon p"))
+```
+
+Time on CHS (at least), by whether the child's first session was kept: median `r round(median(child_tenure$years_on_chs[child_tenure$kept]), 1)` years for kept and `r round(median(child_tenure$years_on_chs[!child_tenure$kept]), 1)` for not kept (Wilcoxon p = `r signif(wilcox.test(years_on_chs ~ kept, child_tenure)$p.value, 2)`).
+
+# Compared with US and Cambridge children
+
+Our US families are recoded into census-style categories: Hispanic (any race); otherwise a single race alone; otherwise "two or more / other". "Middle Eastern or North African" is counted as White, as the census does. Our question asks about anyone in the child's immediate family, not the child, so this is only approximately comparable.
+
+The benchmarks are in `analysis/demographic_benchmarks.csv`, each with its universe, year, and source. Their universes differ: race is for children aged 8–12 (US) or 5–14 (Cambridge, Middlesex); **education for Cambridge and Middlesex is all adults 25+**, because no parent-specific figure was found, so it overstates parents' education; income is per family with children under 18.
+
+```{r our-us-families}
+us_families <- families |> filter(demographic__country == "US")
+race_us <- us_families |> filter(!is.na(demographic__us_race_ethnicity_identification))
+white_or_mena <- race_us$`race: White` | race_us$`race: Middle Eastern or North African`
+other_races <- race_us$`race: American Indian or Alaska Native` |
+  race_us$`race: Native Hawaiian or Other Pacific Islander` |
+  race_us$`race: Another race, ethnicity, or origin`
+census_race <- case_when(
+  race_us$`race: Hispanic, Latino, or Spanish origin` ~ "Hispanic (any race)",
+  white_or_mena & !race_us$`race: Black or African American` & !race_us$`race: Asian` & !other_races ~
+    "White alone, non-Hispanic",
+  race_us$`race: Black or African American` & !white_or_mena & !race_us$`race: Asian` & !other_races ~
+    "Black alone, non-Hispanic",
+  race_us$`race: Asian` & !white_or_mena & !race_us$`race: Black or African American` & !other_races ~
+    "Asian alone, non-Hispanic",
+  TRUE ~ "Two or more / other, non-Hispanic"
+)
+us_education <- na.omit(us_families$education)
+us_income <- na.omit(us_families$income)
+us_guardians <- na.omit(us_families$demographic__number_of_guardians)
+
+ours <- bind_rows(
+  tibble(measure = "race_ethnicity", category = census_race) |>
+    count(measure, category) |> mutate(percent = 100 * n / sum(n)) |> select(-n),
+  tibble(measure = "education",
+         category = c("Bachelor's or higher", "Graduate or professional degree"),
+         percent = c(100 * mean(us_education %in% EDUCATION_LEVELS[c("bach", "grad", "prof")]),
+                     100 * mean(us_education == EDUCATION_LEVELS["prof"]))),
+  tibble(measure = "income", category = c("Under $50k", "$200k or more"),
+         percent = c(100 * mean(us_income < 50000), 100 * mean(us_income >= 200000))),
+  tibble(measure = "household", category = "Single parent/guardian",
+         percent = 100 * mean(us_guardians == "1"))
+) |>
+  mutate(population = "our US families")
+stopifnot(setequal(paste(ours$measure, ours$category), paste(benchmarks$measure, benchmarks$category)))
+
+comparison <- bind_rows(ours, select(benchmarks, measure, category, population, percent)) |>
+  mutate(population = factor(population, levels = names(POPULATION_COLORS)),
+         category = factor(category, levels = rev(unique(c(ours$category)))))
+
+ggplot(comparison, aes(x = percent, y = category, color = population, shape = population)) +
+  geom_point(size = 3, alpha = 0.9) +
+  facet_grid(measure ~ ., scales = "free_y", space = "free_y",
+             labeller = as_labeller(c(race_ethnicity = "race / ethnicity", education = "parent education",
+                                      income = "family income", household = "household"))) +
+  scale_color_manual(values = POPULATION_COLORS) +
+  scale_shape_manual(values = POPULATION_SHAPES) +
+  labs(x = "Percent", y = NULL, color = NULL, shape = NULL,
+       caption = "Cambridge and Middlesex education: all adults 25+, not parents") +
+  theme(legend.position = "top", strip.text.y = element_text(angle = 0))
+
+comparison |>
+  mutate(percent = round(percent, 1)) |>
+  pivot_wider(id_cols = c(measure, category), names_from = population, values_from = percent) |>
+  arrange(measure) |>
+  knitr::kable(caption = str_c("Percent. Our US families: ", nrow(us_families), " (race answered: ",
+                               nrow(race_us), "; education: ", length(us_education), "; income: ",
+                               length(us_income), ")"))
+```
+
+Median family income for families with children under 18 (ACS 2020–24): US \$98,766; Cambridge \$177,654 (±\$19,713); Middlesex County \$184,940. Ours: the \$`r scales::comma(median(us_income))` band.
+
+# Compared with other published child samples
+
+From papers a research agent opened in full text (two figures spot-checked by hand); see `analysis/chs_population_notes.md` for the full table, the sources, and caveats. Race percentages are of children or families, as each paper reports them, and several papers (like ours) allow more than one race.
+
+| sample | route | ages | race/ethnicity | parent education | income |
+|---|---|---|---|---|---|
+| Asaba et al. 2025, *Open Mind* (N=150) | CHS | 4–8 | 84 White, 24 Asian, 11 Hispanic, 1 Black, 24 multiracial (counts) | — | — |
+| Grigoreva Crean & Tasimi 2025, *Open Mind*, Study 1a (N=95) | CHS (Zoom) | 6–9 | 63% White, 31% Asian, 11% Hispanic, 3% Black | — | — |
+| Stein & Pollak 2026, *Dev Sci* (N=180) | CHS | 5–10 | 55% White, 17% Asian, 4% Hispanic, 19% multiracial | 49% advanced degree | — |
+| Cracknell et al. 2026, *Dev Sci* (N=64–96) | CHS | 5–7 | 41–65% White, 22–33% Asian, 2–5% Hispanic | 98–100% college or higher | mean \$100–117k |
+| Rhodes et al. 2020, *J Cogn Dev* (N=1,021) | NYU online lab database | 3–13 | 73% White, 6% Asian, 5% Black, 4% Latinx | "most" bachelor's or higher | — |
+| Liu et al. 2021, *Front Psychol* | Cornell lab pool, before COVID | children | 77% White | 66% graduate degree | 51% over \$100k |
+| ABCD (Heeringa & Berglund 2020; N=11,874) | probability sample of schools | 9–10 | 52% NH White, 15% NH Black, 20% Hispanic | — | 11% \$200k or more |
+| Scott & Schulz 2017, Lookit Part 1 | paid Mechanical Turk workers, ~2014–16 | 11 mo–4 | 80% White, 1.6% Asian, 9% Hispanic, 7% Black | — | 50% under \$50k |
+
+Our families look like recent CHS samples of school-age children, which skew Asian, White, highly educated, and around \$100k in income; our Hispanic and Black shares are at or above the top of the published CHS range. The early Lookit sample isn't comparable: it was recruited and paid through Mechanical Turk, not from the platform's own families.

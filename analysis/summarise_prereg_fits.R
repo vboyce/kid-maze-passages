@@ -1,9 +1,12 @@
 # Summarises each saved fit in analysis/models/full/ (made by
 # analysis/fit_prereg_models.R) into analysis/models/full_summaries/<name>.rds,
 # so analysis/prereg_models.Rmd can render without loading the fits. Each fit
-# takes about 50 s to summarise and about 1 GB of memory.
+# takes about 50 s to summarise and about 1 GB of memory. With `d`, does the
+# same for the goal D fits in analysis/models/goal_d/, into
+# analysis/models/goal_d_summaries/, for analysis/prereg_goal_d.Rmd.
 #
-#   Rscript analysis/summarise_prereg_fits.R
+#   Rscript analysis/summarise_prereg_fits.R      # goal B and C (17 fits)
+#   Rscript analysis/summarise_prereg_fits.R d    # goal D (33 fits)
 #
 # A summary is remade only if its fit file, the data, the word bins, or the
 # settings below changed since it was made. Otherwise it is skipped.
@@ -18,6 +21,8 @@
 #   prop_negative share of simulated RTs below 0 ms
 #   loo           the PSIS-LOO saved in the fit (NULL for goal B)
 #   provenance    hashes and settings, checked by the report and on rerun
+# A goal D summary has only diagnostics, formula, priors, population, variance,
+# loo (NULL for the age-interaction model) and provenance.
 
 library(dplyr)
 library(tidyr)
@@ -33,6 +38,10 @@ source(here("analysis", "prereg_bins.R"))
 DATA_FILE <- here("data_clean", "model_data.csv")
 FIT_DIR <- here("analysis", "models", "full")
 SUMMARY_DIR <- here("analysis", "models", "full_summaries")
+GOAL_D_FIT_DIR <- here("analysis", "models", "goal_d")
+GOAL_D_SUMMARY_DIR <- here("analysis", "models", "goal_d_summaries")
+# Goal D: 16 goal C models x 2 age halves, plus the age-interaction model.
+N_GOAL_D_FITS <- 33
 
 SETTINGS <- list(
   # Sampler settings every fit must have (fit_prereg_models.R; see prereg_plan.md).
@@ -50,16 +59,20 @@ SETTINGS <- list(
 )
 
 # Stops unless the saved fit has the expected sampler settings and was fit to
-# exactly the rows of model_data, in order (so rows can be matched to words).
+# exactly the rows of model_data that it should have been, in order (so rows
+# can be matched to words): all of them, or one age half for the goal D half
+# models. Goal C and goal D half models must have their LOO saved.
 check_fit <- function(fit, name, model_data) {
   if (fit$fit@sim$iter != SETTINGS$expected_iter || fit$fit@sim$warmup != SETTINGS$expected_warmup) {
     stop(sprintf("%s: iter %d / warmup %d, expected %d / %d", name, fit$fit@sim$iter,
                  fit$fit@sim$warmup, SETTINGS$expected_iter, SETTINGS$expected_warmup))
   }
-  if (!identical(as.numeric(fit$data$rt), as.numeric(model_data$rt))) {
-    stop(name, ": the fit's RTs are not the RTs in data_clean/model_data.csv")
+  age_half <- str_match(name, "^d_(younger|older)_")[, 2]
+  expected_rows <- if (is.na(age_half)) model_data else filter(model_data, age_half == !!age_half)
+  if (!identical(as.numeric(fit$data$rt), as.numeric(expected_rows$rt))) {
+    stop(name, ": the fit's RTs are not the expected RTs in data_clean/model_data.csv")
   }
-  if (str_starts(name, "c_") && is.null(fit$criteria$loo)) {
+  if (str_detect(name, "^(c_|d_younger_|d_older_)") && is.null(fit$criteria$loo)) {
     stop(name, ": no saved LOO (fit$criteria$loo)")
   }
 }
@@ -81,11 +94,9 @@ rt_density <- function(rt) {
   tibble(rt = d$x, density = d$y)
 }
 
-summarise_fit <- function(fit, bin_groups) {
+# The parts of a summary that every fit gets.
+summarise_fit_basics <- function(fit) {
   draw_diagnostics <- summarise_draws(as_draws_array(fit), "rhat", "ess_bulk", "ess_tail")
-  set.seed(SETTINGS$seed)
-  epred <- posterior_epred(fit, ndraws = SETTINGS$n_epred_draws)
-  yrep <- posterior_predict(fit, ndraws = SETTINGS$n_yrep_draws)
   list(
     diagnostics = tibble(
       max_rhat = max(draw_diagnostics$rhat, na.rm = TRUE),
@@ -99,24 +110,37 @@ summarise_fit <- function(fit, bin_groups) {
     population = fixef(fit) |> as_tibble(rownames = "term"),
     variance = posterior_summary(fit, variable = c("^sd_", "^sigma$"), regex = TRUE) |>
       as_tibble(rownames = "term"),
-    draws = as_draws_df(fit, variable = c("^b_", "^sd_", "^cor_", "^sigma$"), regex = TRUE),
-    binned = summarise_binned_epred(epred, bin_groups),
-    yrep_density = map_dfr(seq_len(nrow(yrep)), \(i) rt_density(yrep[i, ]) |> mutate(draw = i)),
-    prop_negative = mean(yrep < 0),
     loo = fit$criteria$loo
   )
 }
 
-main <- function() {
+summarise_fit <- function(fit, bin_groups) {
+  set.seed(SETTINGS$seed)
+  epred <- posterior_epred(fit, ndraws = SETTINGS$n_epred_draws)
+  yrep <- posterior_predict(fit, ndraws = SETTINGS$n_yrep_draws)
+  c(summarise_fit_basics(fit), list(
+    draws = as_draws_df(fit, variable = c("^b_", "^sd_", "^cor_", "^sigma$"), regex = TRUE),
+    binned = summarise_binned_epred(epred, bin_groups),
+    yrep_density = map_dfr(seq_len(nrow(yrep)), \(i) rt_density(yrep[i, ]) |> mutate(draw = i)),
+    prop_negative = mean(yrep < 0)
+  ))
+}
+
+main <- function(goal_d) {
   model_data <- read_csv(DATA_FILE, show_col_types = FALSE)
   word_bins <- make_word_bins(model_data)
-  fit_files <- list.files(FIT_DIR, pattern = "\\.rds$", full.names = TRUE)
-  if (length(fit_files) != 17) stop("Expected 17 fits in ", FIT_DIR, ", found ", length(fit_files))
-  dir.create(SUMMARY_DIR, showWarnings = FALSE)
+  fit_dir <- if (goal_d) GOAL_D_FIT_DIR else FIT_DIR
+  summary_dir <- if (goal_d) GOAL_D_SUMMARY_DIR else SUMMARY_DIR
+  n_expected <- if (goal_d) N_GOAL_D_FITS else 17
+  fit_files <- list.files(fit_dir, pattern = "\\.rds$", full.names = TRUE)
+  if (length(fit_files) != n_expected) {
+    stop("Expected ", n_expected, " fits in ", fit_dir, ", found ", length(fit_files))
+  }
+  dir.create(summary_dir, showWarnings = FALSE)
 
   for (fit_file in fit_files) {
     name <- str_remove(basename(fit_file), "\\.rds$")
-    summary_file <- file.path(SUMMARY_DIR, basename(fit_file))
+    summary_file <- file.path(summary_dir, basename(fit_file))
     provenance <- list(fit_md5 = unname(tools::md5sum(fit_file)),
                        # The file's md5, not a hash of the data frame: read_csv's
                        # `problems` attribute differs between R sessions.
@@ -130,9 +154,13 @@ main <- function() {
     start <- Sys.time()
     fit <- readRDS(fit_file)
     check_fit(fit, name, model_data)
-    # Goal B's two stories get separate bins; goal C pools them.
-    bin_columns <- if (name == "b_two_task") c("row", "role", "bin", "story") else c("row", "role", "bin")
-    fit_summary <- summarise_fit(fit, select(word_bins, all_of(bin_columns)))
+    if (goal_d) {
+      fit_summary <- summarise_fit_basics(fit)
+    } else {
+      # Goal B's two stories get separate bins; goal C pools them.
+      bin_columns <- if (name == "b_two_task") c("row", "role", "bin", "story") else c("row", "role", "bin")
+      fit_summary <- summarise_fit(fit, select(word_bins, all_of(bin_columns)))
+    }
     fit_summary$provenance <- provenance
     saveRDS(fit_summary, summary_file)
     rm(fit)
@@ -142,4 +170,6 @@ main <- function() {
   }
 }
 
-main()
+args <- commandArgs(trailingOnly = TRUE)
+if (!(length(args) == 0 || identical(args, "d"))) stop("Usage: Rscript analysis/summarise_prereg_fits.R [d]")
+main(goal_d = identical(args, "d"))

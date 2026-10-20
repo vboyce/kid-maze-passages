@@ -86,3 +86,5 @@ Expt-1 is running on CHS. This repo is frozen as the record of what ran, so noth
 ## Future studies
 
 - [ ] **Consider an adult control on the expt-1 materials, run on Prolific.** Same two passages and distractors, to give an adult baseline for the kids' accuracy, RTs, and predictor effects (and for reliability). (Noted 2026-10-19.)
+- [ ] **Could the oldest kids (12 y.o.) do NS-Maze stories?** The Natural Stories texts are adult-normed and much longer than the expt-1 passages. If 12-year-olds could read them, they could be compared with the NS-Maze adults on identical materials. (Noted 2026-10-19.)
+- [ ] **Compare 12-year-olds with adults as closely as possible**, in `analysis/adult_child_comparison.Rmd`: e.g. split the kids by age and see whether the oldest are closer to the NS-Maze adults on accuracy, RT, and predictor effects. 29 twelve-year-olds are in the analysis sample (36 sessions before exclusions). (Noted 2026-10-19.)

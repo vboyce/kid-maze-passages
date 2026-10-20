@@ -1,9 +1,12 @@
-"""Word-level predictors for the two expt-1 stories: GPT-2 surprisal, word
+"""Word-level predictors for a set of stories: GPT-2 surprisal, word
 frequency, and length.
 
-Reads data_clean/passages.csv (written by analysis/import_data.R) and writes
-data_clean/word_predictors.csv, one row per word (topic, sentence,
-word_position), with:
+By default, reads the two expt-1 stories from data_clean/passages.csv
+(written by analysis/import_data.R) and writes data_clean/word_predictors.csv.
+Other stories in the same format (columns topic, sentence, word_position,
+word) can be given with --passages, --output and --n-stories; e.g. the
+Natural Stories texts from analysis/import_nsmaze.R. Writes one row per word
+(topic, sentence, word_position), with:
   length          characters, excluding punctuation at the start/end of the
                   word ("ever." -> 4, "T-rex" -> 5)
   zipf_frequency  wordfreq's Zipf frequency (log10 per billion words) of the
@@ -12,12 +15,20 @@ word_position), with:
   surprisal       GPT-2 surprisal in bits, summed over the word's tokens,
                   given the whole story so far (the story is read in order,
                   so earlier sentences are context). Includes attached
-                  punctuation, as the model sees it.
+                  punctuation, as the model sees it. A story longer than
+                  GPT-2's context (1024 tokens) is scored in overlapping
+                  windows, so each token has at least the previous
+                  CONTEXT_WINDOW - WINDOW_STRIDE tokens as context, rather
+                  than the whole story. The expt-1 stories fit in one window.
   n_tokens        how many GPT-2 tokens the word is split into
 
-Run from the project root:  .venv/bin/python analysis/word_predictors.py
+Run from the project root:
+  .venv/bin/python analysis/word_predictors.py
+  .venv/bin/python analysis/word_predictors.py --passages data_clean/nsmaze_passages.csv \
+      --output data_clean/nsmaze_word_predictors.csv --n-stories 10
 """
 
+import argparse
 import csv
 import math
 from collections import defaultdict
@@ -32,13 +43,17 @@ PASSAGES_PATH = PROJECT_ROOT / "data_clean" / "passages.csv"
 OUTPUT_PATH = PROJECT_ROOT / "data_clean" / "word_predictors.csv"
 MODEL_NAME = "gpt2"
 PUNCTUATION = ".,;:!?\"'()"
+# For stories longer than GPT-2's context: windows of CONTEXT_WINDOW tokens,
+# each starting WINDOW_STRIDE tokens after the last.
+CONTEXT_WINDOW = 1024
+WINDOW_STRIDE = 512
 
 
 def strip_punctuation(word):
     return word.strip(PUNCTUATION + "‘’“”")
 
 
-def read_stories(path):
+def read_stories(path, n_stories):
     """Return {topic: [word, ...]} with words in reading order."""
     rows = defaultdict(list)
     with open(path, newline="") as f:
@@ -52,8 +67,34 @@ def read_stories(path):
         keys = [(s, p) for s, p, _ in words]
         assert len(set(keys)) == len(keys), f"{topic}: duplicate (sentence, word_position)"
         stories[topic] = words
-    assert len(stories) == 2, f"expected 2 stories, got {sorted(stories)}"
+    assert len(stories) == n_stories, f"expected {n_stories} stories, got {sorted(stories)}"
     return stories
+
+
+def token_log_probs(token_ids, model):
+    """Natural-log probability of each token given the tokens before it (None
+    for the first token). A sequence that fits in CONTEXT_WINDOW is scored in
+    one pass. A longer one is scored in windows starting every WINDOW_STRIDE
+    tokens; each window scores only the tokens the previous window didn't."""
+    assert CONTEXT_WINDOW <= model.config.n_positions
+    n = len(token_ids)
+    log_probs = [None] * n
+    start = 0
+    while True:
+        end = min(start + CONTEXT_WINDOW, n)
+        with torch.no_grad():
+            logits = model(torch.tensor([token_ids[start:end]])).logits[0]
+        window_log_probs = torch.log_softmax(logits, dim=-1)
+        # the first token not yet scored: 1 in the first window, else the
+        # previous window's end
+        first_unscored = 1 if start == 0 else start - WINDOW_STRIDE + CONTEXT_WINDOW
+        for i in range(first_unscored, end):
+            log_probs[i] = window_log_probs[i - start - 1, token_ids[i]].item()
+        if end == n:
+            break
+        start += WINDOW_STRIDE
+    assert all(lp is not None for lp in log_probs[1:])
+    return log_probs
 
 
 def story_surprisals(words, tokenizer, model):
@@ -65,22 +106,18 @@ def story_surprisals(words, tokenizer, model):
     ]
     assert all(len(t) > 0 for t in word_tokens)
     token_ids = [tokenizer.bos_token_id] + [t for tokens in word_tokens for t in tokens]
-    assert len(token_ids) <= model.config.n_positions, (
-        f"story is {len(token_ids)} tokens, longer than GPT-2's context"
-    )
     # The concatenated word tokens must be how GPT-2 would tokenize the whole text.
     assert token_ids[1:] == tokenizer.encode(" ".join(words)), "word-by-word tokenization differs"
 
-    with torch.no_grad():
-        logits = model(torch.tensor([token_ids])).logits[0]
-    log_probs = torch.log_softmax(logits, dim=-1)
+    log_probs = token_log_probs(token_ids, model)
 
     results = []
     position = 1  # index in token_ids of the current word's first token
     for tokens in word_tokens:
         surprisal = 0.0
         for token in tokens:
-            surprisal -= log_probs[position - 1, token].item() / math.log(2)
+            assert token_ids[position] == token
+            surprisal -= log_probs[position] / math.log(2)
             position += 1
         results.append((surprisal, len(tokens)))
     assert position == len(token_ids)
@@ -88,7 +125,13 @@ def story_surprisals(words, tokenizer, model):
 
 
 def main():
-    stories = read_stories(PASSAGES_PATH)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--passages", type=Path, default=PASSAGES_PATH)
+    parser.add_argument("--output", type=Path, default=OUTPUT_PATH)
+    parser.add_argument("--n-stories", type=int, default=2)
+    args = parser.parse_args()
+
+    stories = read_stories(args.passages, args.n_stories)
     tokenizer = GPT2TokenizerFast.from_pretrained(MODEL_NAME)
     model = GPT2LMHeadModel.from_pretrained(MODEL_NAME)
     model.eval()
@@ -115,12 +158,12 @@ def main():
                 "n_tokens": n_tokens,
             })
 
-    with open(OUTPUT_PATH, "w", newline="") as f:
+    with open(args.output, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(out_rows[0]))
         writer.writeheader()
         writer.writerows(out_rows)
 
-    print(f"Wrote {len(out_rows)} words to {OUTPUT_PATH}")
+    print(f"Wrote {len(out_rows)} words to {args.output}")
     if unknown_frequency:
         print(f"{len(unknown_frequency)} word(s) unknown to wordfreq (frequency left empty):")
         print("\n".join("  " + w for w in unknown_frequency))

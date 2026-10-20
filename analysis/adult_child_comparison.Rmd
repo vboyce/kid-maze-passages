@@ -1,0 +1,427 @@
+---
+title: "Children vs. adults in A-maze: study 1 and Natural Stories Maze"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+<!--
+Side-by-side comparison of the study 1 children with the adults in Natural
+Stories Maze (NS-Maze; Boyce & Levy 2023, Glossa Psycholinguistics,
+doi:10.5070/G6011190), following the analyses reported in that paper where
+they apply. Reads:
+  data_clean/maze.csv, sessions.csv, word_predictors.csv   (children)
+  data_clean/nsmaze_maze.csv, nsmaze_word_predictors.csv   (adults)
+To rebuild the adult files:
+  Rscript analysis/import_nsmaze.R
+  .venv/bin/python analysis/word_predictors.py --passages data_clean/nsmaze_passages.csv \
+      --output data_clean/nsmaze_word_predictors.csv --n-stories 10
+Then:
+  Rscript -e 'rmarkdown::render("analysis/adult_child_comparison.Rmd")'
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(here)
+# Exclusion rules and constants (ACCURACY_THRESHOLD, MIN_RT, MAX_RT, ...).
+source(here("analysis", "exclusions.R"))
+
+theme_set(theme_minimal(base_size = 12) + theme(panel.grid.minor = element_blank()))
+STATUS_COLORS <- c("kept" = "#2a78d6", "excluded: accuracy under 0.8" = "#eb6834",
+                   "excluded: other reason" = "#1baf7a")
+STATUS_SHAPES <- c("kept" = 16, "excluded: accuracy under 0.8" = 17, "excluded: other reason" = 15)
+GROUP_COLORS <- c(children = "#2a78d6", adults = "#eb6834")
+EVERYONE_COLOR <- "#0b0b0b"
+stopifnot(names(STATUS_COLORS)[2] == str_c("excluded: accuracy under ", ACCURACY_THRESHOLD))
+
+N_SPLITS <- 200          # random split-halves for the reliability estimates
+MIN_READERS_PER_POINT <- 5
+set.seed(2026)
+```
+
+```{r data}
+# ---- Children ----
+sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
+maze <- read_csv(here("data_clean", "maze.csv"), show_col_types = FALSE)
+passage_words <- maze |> filter(!is_practice)
+session_accuracy <- compute_session_accuracy(passage_words)
+exclusion_flags <- compute_exclusion_flags(sessions, session_accuracy)
+analysis_sessions <- select_analysis_sessions(exclusion_flags)
+child_status <- exclusion_flags |>
+  transmute(reader = session,
+            status = case_when(reader %in% analysis_sessions ~ "kept",
+                               did_not_finish | repeat_of_finished | repeat_of_unfinished ~
+                                 "excluded: other reason",
+                               low_accuracy ~ names(STATUS_COLORS)[2]))
+stopifnot(!anyNA(child_status$status))
+
+child_words <- passage_words |>
+  transmute(group = "children", reader = session, story = topic, story_position = passage,
+            sentence, word_position, correct, rt) |>
+  left_join(child_status, by = "reader")
+
+# ---- Adults ----
+nsmaze <- read_csv(here("data_clean", "nsmaze_maze.csv"), show_col_types = FALSE)
+adult_accuracy <- nsmaze |> filter(word_num > 0) |> summarize(accuracy = mean(correct), .by = subject)
+adult_words <- nsmaze |>
+  left_join(adult_accuracy, by = "subject") |>
+  transmute(group = "adults", reader = str_c("nsmaze-", subject), story = as.character(story),
+            story_position = 1, sentence, word_position = word_num + 1L, correct, rt,
+            status = if_else(accuracy >= ACCURACY_THRESHOLD, "kept", names(STATUS_COLORS)[2]))
+
+# ---- Word predictors, from the same pipeline for both (analysis/word_predictors.py) ----
+# Previous-word predictors are the previous word in the text.
+add_previous <- function(predictors) {
+  predictors |>
+    arrange(story, sentence, word_position) |>
+    mutate(across(c(length, zipf_frequency, surprisal), lag, .names = "prev_{.col}"), .by = story)
+}
+predictors <- bind_rows(
+  read_csv(here("data_clean", "word_predictors.csv"), show_col_types = FALSE) |>
+    mutate(group = "children", story = topic) |> select(-topic),
+  read_csv(here("data_clean", "nsmaze_word_predictors.csv"), show_col_types = FALSE) |>
+    mutate(group = "adults", story = as.character(topic)) |> select(-topic)
+) |>
+  select(group, story, sentence, word_position, length, zipf_frequency, surprisal) |>
+  group_by(group) |> group_modify(\(d, g) add_previous(d)) |> ungroup()
+
+# One row per reader and word, with the predictors. The first word of each
+# sentence is dropped (paired with "---" or "x-x-x").
+words <- bind_rows(child_words, adult_words) |>
+  arrange(group, reader, story_position, sentence, word_position) |>
+  # A word is "after a mistake" if an earlier word in its sentence had an
+  # error on the first selection (NS-Maze's GAMs used only words before any mistake).
+  mutate(after_mistake = lag(cumsum(correct == 0), default = 0) > 0,
+         .by = c(group, reader, story, sentence)) |>
+  filter(word_position > 1) |>
+  left_join(predictors, by = c("group", "story", "sentence", "word_position")) |>
+  mutate(group = factor(group, levels = names(GROUP_COLORS)),
+         status = factor(status, levels = names(STATUS_COLORS)))
+stopifnot(!anyNA(words$surprisal), !anyNA(words$length), !anyNA(words$status),
+          nrow(words) == nrow(filter(bind_rows(child_words, adult_words), word_position > 1)))
+
+# The words for RT effect estimates, following NS-Maze: correct, before any
+# mistake in the sentence, RT in range, and with a frequency for the word and
+# the previous word.
+rt_words <- words |>
+  filter(correct == 1, !after_mistake, rt >= MIN_RT, rt <= MAX_RT,
+         !is.na(zipf_frequency), !is.na(prev_zipf_frequency))
+
+readers <- words |>
+  summarize(accuracy = mean(correct),
+            mean_rt = mean(rt[rt >= MIN_RT & rt <= MAX_RT]),
+            words = n(), .by = c(group, reader, status))
+```
+
+# The two data sets
+
+```{r samples}
+readers |>
+  count(group, status) |>
+  pivot_wider(names_from = status, values_from = n, values_fill = 0) |>
+  knitr::kable(caption = "Readers by group and exclusion status")
+```
+
+|  | children (study 1) | adults (NS-Maze) |
+|---|---|---|
+| who | 8–12-year-olds on Children Helping Science, unpaid apart from a gift card draw | Mechanical Turk workers, paid; no qualification cutoffs |
+| text | two ~300-word stories (dinosaurs, whales), in random order, 49 sentences in all | one of 10 Natural Stories, ~1000 words (33–65 sentences) |
+| after a mistake | must select the right word before going on | moves on to the next word |
+| exclusions | did not finish, repeat sessions, accuracy under `r ACCURACY_THRESHOLD` | accuracy under `r ACCURACY_THRESHOLD` (every adult in the data finished) |
+
+**The same rules for both groups here.** Accuracy and RT leave out the first word of each sentence. RTs are those of the first selection, and RT averages use RTs from `r MIN_RT` to `r MAX_RT` ms. Predictors come from the same pipeline (`analysis/word_predictors.py`): GPT-2 (small) surprisal in bits, wordfreq Zipf frequency, and length in characters without outer punctuation. The Natural Stories are longer than GPT-2's context, so their surprisals use a sliding window, with at least 512 tokens of context; the children's stories fit in one window.
+
+**Not as in the NS-Maze paper.** The paper used several language models, unigram frequency in log2 per billion words from its own corpus counts, and Bayesian mixed models. Here there is one language model, wordfreq frequency (Zipf: log10 per billion), and regressions on by-word mean RTs, so the numbers aren't identical to the paper's.
+
+# Engagement: accuracy and speed
+
+NS-Maze's first question: do people engage with the task? Each point is a reader: their accuracy, and their mean RT (all first selections, `r MIN_RT`–`r MAX_RT` ms). In NS-Maze, accuracy was bimodal: most adults were accurate and some sped through near chance, so the paper kept only readers above `r ACCURACY_THRESHOLD`.
+
+```{r engagement, fig.height = 4.5, fig.width = 10}
+ggplot(readers, aes(x = accuracy, y = mean_rt, color = status, shape = status)) +
+  geom_vline(xintercept = ACCURACY_THRESHOLD, color = "grey50", linetype = "dashed") +
+  geom_point(size = 2, alpha = 0.75) +
+  facet_wrap(~ group) +
+  scale_color_manual(values = STATUS_COLORS) +
+  scale_shape_manual(values = STATUS_SHAPES) +
+  labs(x = "Accuracy (first selection)", y = "Mean RT (ms)", color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+
+ggplot(readers, aes(x = accuracy, fill = group)) +
+  geom_histogram(binwidth = 0.025, boundary = 1, color = "white") +
+  geom_vline(xintercept = ACCURACY_THRESHOLD, color = "grey50", linetype = "dashed") +
+  facet_wrap(~ group, scales = "free_y") +
+  scale_fill_manual(values = GROUP_COLORS, guide = "none") +
+  labs(x = "Accuracy (first selection)", y = "Readers")
+
+readers |>
+  summarize(readers = n(), median_accuracy = round(median(accuracy), 3),
+            below_threshold = sum(accuracy < ACCURACY_THRESHOLD),
+            near_chance = sum(accuracy < 0.6),
+            median_mean_rt_kept = round(median(mean_rt[status == "kept"])), .by = group) |>
+  knitr::kable(col.names = c("group", "readers", "median accuracy",
+                             str_c("accuracy under ", ACCURACY_THRESHOLD), "accuracy under 0.6",
+                             "median mean RT, kept (ms)"))
+```
+
+# Errors and RT across the session
+
+For everyone who read any of the passages, kept or not: how error rates and RTs change from sentence to sentence. For the children, each story is shown separately by its position in the session (the stories ran in random order), so the second panel continues where the first left off. Points are means over readers at each sentence (per reader first, then across readers); RTs are geometric means of correct first selections. Black is everyone together. Points from fewer than `r MIN_READERS_PER_POINT` readers are left out; late adult positions come from fewer stories, since the stories differ in length.
+
+```{r across-session-data}
+reader_sentences <- words |>
+  mutate(panel = case_when(group == "adults" ~ "adults (one story)",
+                           story_position == 1 ~ "children: first story",
+                           TRUE ~ "children: second story"),
+         panel = factor(panel, levels = c("children: first story", "children: second story",
+                                          "adults (one story)"))) |>
+  summarize(error_rate = mean(correct == 0),
+            rt = exp(mean(log(rt[correct == 1 & rt >= MIN_RT & rt <= MAX_RT]))),
+            .by = c(panel, group, reader, status, sentence))
+
+summarize_positions <- function(d) {
+  d |>
+    summarize(readers = n(), error_rate = mean(error_rate), rt = mean(rt, na.rm = TRUE),
+              .by = c(panel, sentence)) |>
+    filter(readers >= MIN_READERS_PER_POINT)
+}
+by_status <- reader_sentences |> group_by(status) |> group_modify(\(d, g) summarize_positions(d)) |> ungroup()
+everyone <- summarize_positions(reader_sentences)
+
+plot_across <- function(measure, y_label) {
+  ggplot(by_status, aes(x = sentence, y = .data[[measure]], color = status, shape = status)) +
+    geom_point(alpha = 0.35, size = 1.3) +
+    geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 0.8) +
+    geom_smooth(data = everyone, aes(x = sentence, y = .data[[measure]]), inherit.aes = FALSE,
+                method = "loess", formula = y ~ x, se = FALSE, color = EVERYONE_COLOR,
+                linewidth = 1.1) +
+    facet_wrap(~ panel, scales = "free_x") +
+    scale_color_manual(values = STATUS_COLORS) +
+    scale_shape_manual(values = STATUS_SHAPES) +
+    labs(x = "Sentence number in the story", y = y_label, color = NULL, shape = NULL,
+         caption = "Black line: everyone") +
+    theme(legend.position = "top")
+}
+```
+
+```{r across-session-errors, fig.height = 4.5, fig.width = 11}
+plot_across("error_rate", "Error rate (first selection)")
+```
+
+```{r across-session-rt, fig.height = 4.5, fig.width = 11}
+plot_across("rt", "RT of correct selections (ms; geometric mean)")
+```
+
+# Reliability: split-half correlations
+
+NS-Maze measured sensitivity with split-half correlations: readers of each story are split at random into two halves, RTs are averaged per word within each half and then per sentence, and the two halves' sentence means are correlated across all sentences. This uses kept readers and the RT words above. Each estimate is the mean over `r N_SPLITS` random splits, with the 2.5th and 97.5th percentiles across splits.
+
+The groups differ a lot in readers per story, and fewer readers per half means noisier means and lower correlations. So the children are also shown subsampled to the adults' mean number of kept readers per story.
+
+```{r split-half}
+split_half_r <- function(d) {
+  halves <- d |>
+    distinct(story, reader) |>
+    mutate(half = sample(rep(1:2, length.out = n())), .by = story)
+  d |>
+    inner_join(halves, by = c("story", "reader")) |>
+    summarize(rt = mean(rt), .by = c(story, sentence, word_position, half)) |>
+    summarize(rt = mean(rt), .by = c(story, sentence, half)) |>
+    pivot_wider(names_from = half, values_from = rt, names_prefix = "half_") |>
+    filter(!is.na(half_1), !is.na(half_2)) |>
+    with(cor(half_1, half_2))
+}
+subsample_readers <- function(d, n_per_story) {
+  keep <- d |> distinct(story, reader) |> slice_sample(n = n_per_story, by = story)
+  semi_join(d, keep, by = c("story", "reader"))
+}
+
+kept_rt <- rt_words |> filter(status == "kept")
+adult_n_per_story <- kept_rt |> filter(group == "adults") |> distinct(story, reader) |> count(story)
+matched_n <- round(mean(adult_n_per_story$n))
+
+split_results <- bind_rows(
+  tibble(sample = "adults (NS-Maze)", r = map_dbl(seq_len(N_SPLITS), \(i) split_half_r(filter(kept_rt, group == "adults")))),
+  tibble(sample = "children, all kept", r = map_dbl(seq_len(N_SPLITS), \(i) split_half_r(filter(kept_rt, group == "children")))),
+  tibble(sample = str_c("children, ", matched_n, " per story"),
+         r = map_dbl(seq_len(N_SPLITS), \(i) split_half_r(subsample_readers(filter(kept_rt, group == "children"), matched_n))))
+)
+split_results |>
+  summarize(mean_r = round(mean(r), 3), lower = round(quantile(r, 0.025), 3),
+            upper = round(quantile(r, 0.975), 3), .by = sample) |>
+  left_join(tibble(sample = c("adults (NS-Maze)", "children, all kept", str_c("children, ", matched_n, " per story")),
+                   sentences = c(n_distinct(select(filter(kept_rt, group == "adults"), story, sentence)),
+                                 rep(n_distinct(select(filter(kept_rt, group == "children"), story, sentence)), 2))),
+            by = "sample") |>
+  knitr::kable(col.names = c("sample", "mean r", "2.5%", "97.5%", "sentences"))
+```
+
+Kept readers per story: adults `r str_flatten_comma(sort(adult_n_per_story$n))` (mean `r matched_n`); children `r n_distinct(kept_rt$reader[kept_rt$group == "children"])` on each story.
+
+For reference, the NS-Maze paper reported a within-Maze split-half correlation of 0.36 (and 0.23 within self-paced reading). The children's story-to-story reliability of each child's overall speed is in the study 1 report (B1).
+
+# Effect sizes: surprisal, length, frequency
+
+NS-Maze modeled RT on surprisal, length and frequency, with surprisal × length and frequency × length interactions, for the current and the previous word (the previous word to measure spillover). The predictors are centered, not rescaled, so the effects are per bit, per character, and per Zipf unit (×10 frequency). Here, the model is a linear regression on each word's mean RT over kept readers (NS-Maze used such by-word means for its model comparisons and GAMs; its effect estimates came from Bayesian mixed models). Bars are 95% confidence intervals.
+
+```{r effects, fig.height = 5, fig.width = 9}
+TERM_LABELS <- c(surprisal = "surprisal (per bit)", length = "length (per character)",
+                 zipf_frequency = "frequency (per Zipf unit)",
+                 `surprisal:length` = "surprisal × length", `length:zipf_frequency` = "frequency × length",
+                 prev_surprisal = "previous word: surprisal", prev_length = "previous word: length",
+                 prev_zipf_frequency = "previous word: frequency",
+                 `prev_surprisal:prev_length` = "previous word: surprisal × length",
+                 `prev_length:prev_zipf_frequency` = "previous word: frequency × length")
+
+word_means <- function(d) {
+  d |>
+    summarize(rt = mean(rt), readers = n(),
+              across(c(surprisal, length, zipf_frequency, prev_surprisal, prev_length, prev_zipf_frequency), first),
+              .by = c(group, story, sentence, word_position)) |>
+    mutate(surprisal_bits = surprisal) |>
+    mutate(across(c(surprisal, length, zipf_frequency, prev_surprisal, prev_length, prev_zipf_frequency),
+                  \(x) x - mean(x)), .by = group)
+}
+fit_effects <- function(d) {
+  lm(rt ~ surprisal * length + zipf_frequency * length +
+       prev_surprisal * prev_length + prev_zipf_frequency * prev_length, data = d)
+}
+tidy_lm <- function(fit) {
+  ci <- confint(fit)
+  tibble(term = names(coef(fit)), estimate = coef(fit), lower = ci[, 1], upper = ci[, 2])
+}
+kept_means <- word_means(kept_rt)
+effects <- kept_means |>
+  group_by(group) |>
+  group_modify(\(d, g) tidy_lm(fit_effects(d))) |>
+  ungroup()
+stopifnot(all(setdiff(effects$term, "(Intercept)") %in% names(TERM_LABELS)))
+
+effects |>
+  filter(term != "(Intercept)") |>
+  mutate(term = factor(TERM_LABELS[term], levels = rev(TERM_LABELS))) |>
+  ggplot(aes(x = estimate, xmin = lower, xmax = upper, y = term, color = group, shape = group)) +
+  geom_vline(xintercept = 0, color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.4) +
+  scale_color_manual(values = GROUP_COLORS) +
+  labs(x = "Effect on mean RT (ms)", y = NULL, color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+
+effects |>
+  mutate(term = if_else(term == "(Intercept)", "intercept (mean RT at mean predictors)", TERM_LABELS[term]),
+         estimate = str_c(round(estimate, 1), " [", round(lower, 1), ", ", round(upper, 1), "]")) |>
+  select(group, term, estimate) |>
+  pivot_wider(names_from = group, values_from = estimate) |>
+  knitr::kable(caption = str_c("ms, with 95% CI. Words: ",
+                               str_flatten_comma(str_c(count(kept_means, group)$n, " ", count(kept_means, group)$group))))
+```
+
+For reference, the NS-Maze paper reported (from its mixed models, several language models): surprisal effects of about 10–25 ms per bit, length effects of about 15–20 ms per character, minimal frequency effects, a small surprisal × length interaction, previous-word effects near zero, and an intercept of roughly 880 ms.
+
+# The shape of the surprisal effect
+
+NS-Maze fit GAMs to by-word mean RTs and found that RT rises linearly with current-word surprisal. Here, the GAM is mean RT ~ s(surprisal) + s(previous surprisal) + te(frequency, length) + te(previous frequency, previous length), fit separately for each group. The curve is the predicted mean RT across surprisal, with the other predictors at their means (0, since they are centered), and its 95% confidence band. The rug shows the words' surprisals.
+
+```{r gam, fig.height = 4.5, fig.width = 10}
+fit_gam <- function(d) {
+  mgcv::gam(rt ~ s(surprisal) + s(prev_surprisal) + te(zipf_frequency, length) +
+              te(prev_zipf_frequency, prev_length), data = d, method = "REML")
+}
+gam_curves <- kept_means |>
+  group_by(group) |>
+  group_modify(\(d, g) {
+    fit <- fit_gam(d)
+    grid <- tibble(surprisal = seq(min(d$surprisal), quantile(d$surprisal, 0.99), length.out = 200),
+                   prev_surprisal = 0, zipf_frequency = 0, length = 0,
+                   prev_zipf_frequency = 0, prev_length = 0)
+    pred <- predict(fit, grid, se.fit = TRUE)
+    # surprisal back in bits: add back the mean it was centered on
+    grid |> mutate(surprisal_bits = surprisal + mean(d$surprisal_bits),
+                   fit = pred$fit, lower = pred$fit - 1.96 * pred$se.fit, upper = pred$fit + 1.96 * pred$se.fit)
+  }) |>
+  ungroup()
+
+word_surprisals <- kept_rt |> distinct(group, story, sentence, word_position, surprisal)
+ggplot(gam_curves, aes(x = surprisal_bits, y = fit)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper, fill = group), alpha = 0.2) +
+  geom_line(aes(color = group), linewidth = 1) +
+  geom_rug(data = word_surprisals, aes(x = surprisal), inherit.aes = FALSE, alpha = 0.1, length = unit(0.03, "npc")) +
+  facet_wrap(~ group, scales = "free") +
+  scale_color_manual(values = GROUP_COLORS, guide = "none") +
+  scale_fill_manual(values = GROUP_COLORS, guide = "none") +
+  labs(x = "Surprisal (bits)", y = "Predicted mean RT (ms)")
+```
+
+# Do excluded readers show word effects?
+
+Readers below the accuracy threshold may be guessing without reading, or reading carelessly. If they read, their RTs and errors should still depend on the words: slower and more error-prone on long, rare, and surprising words. Readers who press keys without reading shouldn't show this.
+
+## RT
+
+For each reader, a regression of RT on the current word's length, frequency, and surprisal (centered within group; correct first selections, `r MIN_RT`–`r MAX_RT` ms, not counting first words; here words after a mistake are kept, because low-accuracy readers have few words before their first mistake). Each point is a reader's slope; the bar is the mean across readers with a 95% confidence interval.
+
+```{r excluded-rt-slopes, fig.height = 5, fig.width = 11}
+slope_words <- words |>
+  filter(correct == 1, rt >= MIN_RT, rt <= MAX_RT, !is.na(zipf_frequency)) |>
+  mutate(across(c(length, zipf_frequency, surprisal), \(x) x - mean(x)), .by = group)
+
+MIN_WORDS_FOR_SLOPES <- 30
+reader_slopes <- slope_words |>
+  group_by(group, reader, status) |>
+  filter(n() >= MIN_WORDS_FOR_SLOPES) |>
+  group_modify(\(d, g) {
+    fit <- lm(rt ~ length + zipf_frequency + surprisal, data = d)
+    tibble(predictor = c("length", "zipf_frequency", "surprisal"), slope = coef(fit)[predictor])
+  }) |>
+  ungroup() |>
+  mutate(predictor = factor(predictor, levels = c("zipf_frequency", "length", "surprisal"),
+                            labels = c("frequency (ms per Zipf unit)", "length (ms per character)",
+                                       "surprisal (ms per bit)")))
+
+slope_summary <- reader_slopes |>
+  summarize(readers = n(), mean = mean(slope), lower = mean - qt(0.975, n() - 1) * sd(slope) / sqrt(n()),
+            upper = mean + qt(0.975, n() - 1) * sd(slope) / sqrt(n()),
+            p = t.test(slope)$p.value, .by = c(group, status, predictor))
+
+ggplot(reader_slopes, aes(x = status, y = slope, color = status, shape = status)) +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_jitter(width = 0.2, alpha = 0.35, size = 1.2) +
+  geom_pointrange(data = slope_summary, aes(y = mean, ymin = lower, ymax = upper), color = "black",
+                  shape = 18, size = 0.6) +
+  facet_grid(predictor ~ group, scales = "free", labeller = labeller(predictor = label_wrap_gen(14))) +
+  scale_color_manual(values = STATUS_COLORS, guide = "none") +
+  scale_shape_manual(values = STATUS_SHAPES, guide = "none") +
+  scale_x_discrete(labels = \(x) str_wrap(x, 14)) +
+  labs(x = NULL, y = "Per-reader slope (ms)")
+
+slope_summary |>
+  mutate(across(c(mean, lower, upper), \(x) round(x, 1)), p = signif(p, 2)) |>
+  arrange(predictor, group, status) |>
+  knitr::kable(col.names = c("group", "status", "predictor", "readers", "mean slope", "2.5%", "97.5%",
+                             "t-test p (mean = 0)"),
+               caption = str_c("Readers with at least ", MIN_WORDS_FOR_SLOPES, " RT words"))
+```
+
+## Errors
+
+Error rate by word frequency (deciles of Zipf frequency, within each group), by exclusion status. A reader who reads should make more errors on rare words; a reader who guesses should be at about 50% everywhere.
+
+```{r excluded-errors, fig.height = 4.5, fig.width = 10}
+words |>
+  filter(!is.na(zipf_frequency)) |>
+  mutate(frequency_decile = ntile(zipf_frequency, 10), .by = group) |>
+  summarize(error_rate = mean(correct == 0), zipf = mean(zipf_frequency), words = n(),
+            .by = c(group, status, frequency_decile)) |>
+  ggplot(aes(x = zipf, y = error_rate, color = status, shape = status)) +
+  geom_hline(yintercept = 0.5, color = "grey60", linetype = "dashed") +
+  geom_line() +
+  geom_point(size = 2) +
+  facet_wrap(~ group) +
+  scale_color_manual(values = STATUS_COLORS) +
+  scale_shape_manual(values = STATUS_SHAPES) +
+  labs(x = "Word frequency (Zipf; mean of each decile)", y = "Error rate (first selection)",
+       color = NULL, shape = NULL, caption = "Dashed line: chance") +
+  theme(legend.position = "top")
+```
