@@ -1,12 +1,22 @@
 # Analysis TODO
 
-## Start here next session (written 10-19-2026)
+The master todo for kid-maze is in Obsidian: `~/notes/claude/Kid-maze todo.md`. It covers priorities, the lab-meeting feedback, expt 2 and the reading list. This file holds the technical detail for analysis items (file names, numbers, how to run them); the Obsidian todo points here for that detail.
 
-1. **Goal D age model.** Check job 26420107 (`d_age_interaction`) on Engaging: `ssh engaging 'sacct -j 26420107 -X -o JobName%30,State,Elapsed'`. It was waiting for maintenance to end (10-20-2026 21:00). If it failed, read `analysis/cluster/logs/fit_d_age_interaction_26420107.out` there and resubmit with `sbatch analysis/cluster/fit_model.slurm d_age_interaction`.
-2. When it's done: `rsync -av engaging:kid-maze-passages/analysis/models/goal_d/ analysis/models/goal_d/`, then `Rscript analysis/summarise_prereg_fits.R d` (the 32 half summaries are already made and will be skipped), then render `analysis/prereg_goal_d.Rmd`. This report has never been rendered, so check every section and plot. Then update the goal D rows in `study1_analysis.Rmd`'s overview table and section D (they still say "missing").
-3. Preliminary split-half results are in `analysis/prereg_plan.md` (Progress, 10-19-2026 evening): the same best model in both halves as on all the data.
-4. The 10-19-2026 session's work was committed 10-20-2026. The goal D fits and summaries are in `analysis/models/goal_d/` and `analysis/models/goal_d_summaries/`, which are git-ignored (all of `analysis/models/` is), like the goal B/C fits.
-5. Open questions from 10-19-2026, answered 10-20-2026: the verified TODO items are ticked off; the other exclusion-status plots in `study1_analysis.Rmd` keep their current grouping (not switched to kept / did-not-finish / low-accuracy). Still open: keep or drop the duplicate children's GAM in `adult_child_comparison.Rmd`.
+## Start here next session (written 10-30-2026)
+
+1. All pre-registered goal B–D models are fit and reported: `prereg_models.Rmd` (B, C) and `prereg_goal_d.Rmd` (D). Results and convergence are in `analysis/prereg_plan.md`, Progress.
+2. **Work from 10-21 to 10-26-2026, committed 10-30-2026** (`5d70abd`; reports last rendered 10-23-2026):
+   - "Zipf frequency" relabeled "log10 frequency" in plot and table labels across the reports and `prereg_bins.R`.
+   - `prereg_goal_d.Rmd`: the age-interaction coefficient plot is replaced by predicted RT at mean age ± 1 SD, by predictor value. `summarise_prereg_fits.R` now stores the age model's posterior draws for it.
+   - `study1_analysis.Rmd`: the age histogram is split by exclusion status; the errors-by-sentence-order plot has one line per story and order; section D and the overview table point to `prereg_goal_d.Rmd`.
+3. **Exploratory linear-lognormal goal C models are half-done** (started 10-26-2026, not pre-registered; Kuan-Jung's suggestion after the lab meeting, citing Lo & Andrews 2015: lognormal noise with an identity link, so effects and the age × surprisal interaction are in raw ms). `fit_prereg_models.R` now has 24 goal C specs (8 new, with `rt_scale = "linear_lognormal"`: lognormal noise, median RT in ms linear in the predictors), and `submit_all.sh` expects 25 jobs. Only one test fit exists locally (`analysis/models/test_linear_lognormal/`); no full fits are in `analysis/models/full/`. The code is committed separately (next commit after `5d70abd`). Engaging didn't accept a non-interactive ssh on 10-30-2026 (ControlMaster not up), so whether jobs were submitted is unchecked. Still to do:
+   - [ ] Check Engaging for the full fits (`squeue`, `ls ~/kid-maze-passages/analysis/models/full`); submit if not run.
+   - [ ] `prereg_models.Rmd` reads every `c_*.rds` in `models/full/` and asserts exactly 16, so it will stop once the new fits are copied back. Decide where they're reported: in `prereg_models.Rmd` as a clearly marked exploratory addition to the LOO table, or in a separate report.
+   - [ ] `summarise_prereg_fits.R` hard-codes 17 fits (see the shared-settings item below); update it for 25.
+   - [ ] Fit goal D's age-interaction model with `rt_scale = "linear_lognormal"` too (it uses `log` only now). This gives the age × surprisal interaction in ms, which was the point of the suggestion.
+   - [ ] Add the motivation and the result to `prereg_plan.md` (Progress, and goal C "Exploratory addition"). This is a second test of linearity in ms, alongside the planned `bam` deviation test below.
+4. Still open from 10-19-2026: keep or drop the duplicate children's GAM in `adult_child_comparison.Rmd`.
+5. Next work is the unticked items below, e.g. the goal B robustness checks (story order, task-specific population slopes) and the Haller et al. comparison.
 
 Planned analyses for expt-1. The current data (08-14-2026 export) is a first ~10% check; the framework is being set up for the full data. Data-collection caveats that affect analysis (e.g. `cumrt` missing the 150 ms guard, `passage` being presentation order not topic) are in the root `TODO.md`, under "Affects how expt-1 data should be analyzed".
 
@@ -78,3 +88,4 @@ Decide on exclusion criteria and a set of related robustness tests. Focus on ses
 - [ ] Power planning.
 - [ ] Age planning for the materials.
 - [ ] Use children's and parents' feedback (`data/feedback.csv`) to plan the length and topics of future materials.
+- [ ] Fold the user's notes in `Lessons learned from Expt.txt` (repo root, untracked: UI issues like on-screen key labels taken for buttons and caps lock; random guessers; recording video during assent; a help button) into the root `TODO.md`'s expt-2 list.

@@ -10,9 +10,11 @@
 #
 # The full models are fit on Engaging, one job per model; see analysis/cluster/.
 # Each goal C fit has its PSIS-LOO stored in the saved .rds (fit$criteria$loo),
-# for loo_compare() across the 16 models. Goal D refits the 16 goal C models
-# within each age half (also with LOO), and fits the best goal C model with a
-# continuous age interaction; its fits go to analysis/models/goal_d/.
+# for loo_compare() across the 24 models: the 16 pre-registered ones, plus 8
+# exploratory ones with RT scale "linear_lognormal" (see goal_c_specs). Goal D
+# refits the 16 pre-registered goal C models within each age half (also with
+# LOO), and fits the best goal C model with a continuous age interaction; its
+# fits go to analysis/models/goal_d/.
 #
 # Reads data_clean/model_data.csv (written by analysis/make_model_data.R).
 # brms refits a saved model only if its data, formula, or priors changed
@@ -61,6 +63,17 @@ GAUSSIAN_PRIORS <- c(
   prior(lkj(1), class = cor),
   set_prior(str_c("exponential(", 1 / 600, ")"), class = "sigma")
 )
+# Linear-lognormal (exploratory, not pre-registered): the linear predictor is
+# the median RT in ms, so it gets the Gaussian priors; sigma is on the log
+# scale, so it gets the lognormal prior. In brms's non-linear syntax the
+# intercept is a coefficient of the non-linear parameter `eta`.
+LINEAR_LOGNORMAL_PRIORS <- c(
+  prior(normal(1000, 1000), class = b, coef = Intercept, nlpar = eta),
+  prior(normal(0, 500), class = b, nlpar = eta),
+  prior(normal(0, 500), class = sd, nlpar = eta),
+  prior(lkj(1), class = cor),
+  prior(exponential(2), class = sigma)
+)
 
 read_model_data <- function() {
   model_data <- read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)
@@ -84,10 +97,18 @@ goal_b_formula <- bf(
     (0 + story + story:length_z + story:zipf_frequency_z + story:surprisal_z | child)
 )
 
-# Goal C: one model per combination of RT scale and predictor scales (2 x 2^3).
+# Goal C: one model per combination of RT scale and predictor scales (3 x 2^3).
 # The "log" scale of each predictor is the one already in the data files.
+# RT scales:
+#   linear            Gaussian; RT in ms is linear in the predictors
+#   log               lognormal; log RT is linear in the predictors
+#   linear_lognormal  lognormal, but the median RT in ms is linear in the
+#                     predictors: rt ~ lognormal(log(eta), sigma), with eta
+#                     linear. Its mean, eta * exp(sigma^2 / 2), is linear too.
+#                     Exploratory, not pre-registered: it separates the link
+#                     (log vs. linear) from the noise (Gaussian vs. lognormal).
 goal_c_specs <- expand_grid(
-  rt_scale = c("linear", "log"),
+  rt_scale = c("linear", "log", "linear_lognormal"),
   predictability = c("probability", "surprisal"),
   frequency = c("frequency_per_billion", "zipf_frequency"),
   length = c("length", "log_length")
@@ -98,14 +119,17 @@ goal_c_specs <- expand_grid(
                  "_freq-", if_else(frequency == "zipf_frequency", "log", "linear"),
                  "_len-", if_else(length == "log_length", "log", "linear"))
   )
-stopifnot(nrow(goal_c_specs) == 16, !anyDuplicated(goal_c_specs$name))
+stopifnot(nrow(goal_c_specs) == 24, !anyDuplicated(goal_c_specs$name))
 
-goal_c_formula <- function(predictability, frequency, length) {
+goal_c_formula <- function(rt_scale, predictability, frequency, length) {
   predictors <- str_c(c(predictability, frequency, length), "_z")
-  bf(as.formula(str_c(
-    "rt ~ 1 + ", str_flatten(predictors, " + "),
-    " + (1 + ", str_flatten(predictors, " + "), " | child)"
-  )))
+  linear_predictor <- str_c("1 + ", str_flatten(predictors, " + "),
+                            " + (1 + ", str_flatten(predictors, " + "), " | child)")
+  if (rt_scale == "linear_lognormal") {
+    bf(rt ~ log(eta), as.formula(str_c("eta ~ ", linear_predictor)), nl = TRUE)
+  } else {
+    bf(as.formula(str_c("rt ~ ", linear_predictor)))
+  }
 }
 
 fit_model <- function(name, formula, rt_scale, data, set) {
@@ -113,8 +137,15 @@ fit_model <- function(name, formula, rt_scale, data, set) {
   start <- Sys.time()
   fit <- brm(
     formula, data = data,
-    family = if (rt_scale == "log") lognormal() else gaussian(),
-    prior = if (rt_scale == "log") LOGNORMAL_PRIORS else GAUSSIAN_PRIORS,
+    family = switch(rt_scale, linear = gaussian(), log = lognormal(), linear_lognormal = lognormal(),
+                    stop("Unknown rt_scale '", rt_scale, "'")),
+    prior = switch(rt_scale, linear = GAUSSIAN_PRIORS, log = LOGNORMAL_PRIORS,
+                   linear_lognormal = LINEAR_LOGNORMAL_PRIORS),
+    # Linear-lognormal: eta must be positive for every word, since the likelihood
+    # takes log(eta). brms's random inits (coefficients in -2 to 2) usually
+    # aren't, so start the intercept at 1000 ms and the 3 slopes at 0. The other
+    # parameters keep random inits.
+    init = if (rt_scale == "linear_lognormal") \() list(b_eta = c(1000, 0, 0, 0)) else NULL,
     chains = CHAINS, cores = CHAINS, iter = ITER, warmup = WARMUP,
     threads = threading(THREADS_PER_CHAIN), seed = TEST_SEED,
     file = here("analysis", "models", set, name), file_refit = "on_change"
@@ -141,7 +172,7 @@ run_goal_b <- function(data, set) {
 
 run_goal_c <- function(data, set, specs = goal_c_specs) {
   pmap(specs, \(rt_scale, predictability, frequency, length, name) {
-    fit_model(name, goal_c_formula(predictability, frequency, length), rt_scale, data, set)
+    fit_model(name, goal_c_formula(rt_scale, predictability, frequency, length), rt_scale, data, set)
   })
 }
 
@@ -159,13 +190,15 @@ add_loo <- function(fit) {
   fit
 }
 
-# Goal D (prereg_plan.md, D12/F6). (1) The 16 goal C models refit within each
-# age half (split at AGE_SPLIT_MONTHS in make_model_data.R), to see whether the
-# best functional form differs by age. (2) The best goal C model by LOO
+# Goal D (prereg_plan.md, D12/F6). (1) The 16 pre-registered goal C models
+# (not the exploratory linear-lognormal ones) refit within each age half (split
+# at AGE_SPLIT_MONTHS in make_model_data.R), to see whether the best functional
+# form differs by age. (2) The best goal C model by LOO
 # (prereg_models.Rmd) with centered age (years) interacting with each predictor.
 # Age varies between children only, so it gets no by-child slope.
 AGE_HALVES <- c("younger", "older")
 goal_d_half_specs <- goal_c_specs |>
+  filter(rt_scale %in% c("linear", "log")) |>
   rename(c_name = name) |>
   cross_join(tibble(age_half = AGE_HALVES)) |>
   mutate(name = str_c("d_", age_half, "_", c_name))
@@ -198,7 +231,7 @@ fit_goal_d <- function(name, data, set) {
   half_data <- data |> filter(age_half == spec$age_half)
   message("Age half '", spec$age_half, "': ", nrow(half_data), " words from ",
           n_distinct(half_data$child), " children")
-  fit <- fit_model(name, goal_c_formula(spec$predictability, spec$frequency, spec$length),
+  fit <- fit_model(name, goal_c_formula(spec$rt_scale, spec$predictability, spec$frequency, spec$length),
                    spec$rt_scale, half_data, set = set)
   add_loo(fit)
 }
@@ -248,7 +281,7 @@ main <- function(which, model_name = NULL) {
     test_data <- model_data |> filter(child %in% test_children)
     message("Test data: ", nrow(test_data), " words from ", n_distinct(test_data$child), " children")
     run_goal_b(test_data, set = "test")
-    # one model of each RT scale, both with all predictors on the log scale
+    # one model of each RT scale, all with all predictors on the log scale
     run_goal_c(test_data, set = "test",
                specs = goal_c_specs |> filter(predictability == "surprisal",
                                               frequency == "zipf_frequency",

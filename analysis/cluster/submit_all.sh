@@ -1,7 +1,7 @@
 #!/bin/bash
 # Submit one fit_model.slurm job per pre-registered model. Run from the repo
 # root on the cluster:
-#   bash analysis/cluster/submit_all.sh        # goal B + the 16 goal C models (17 jobs)
+#   bash analysis/cluster/submit_all.sh        # goal B + the 24 goal C models (25 jobs)
 #   bash analysis/cluster/submit_all.sh d      # goal D: 16 goal C models x 2 age halves,
 #                                              # plus the age-interaction model (33 jobs)
 #
@@ -15,7 +15,7 @@ set -eo pipefail
 source analysis/cluster/env.sh
 mkdir -p analysis/cluster/logs
 case "${1:-}" in
-  "") list_command=list; expected_models=17 ;;
+  "") list_command=list; expected_models=25 ;;
   d) list_command=list-d; expected_models=33 ;;
   *) echo "Usage: bash analysis/cluster/submit_all.sh [d]" >&2; exit 1 ;;
 esac
