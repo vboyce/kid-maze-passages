@@ -22,7 +22,9 @@
 #   loo           the PSIS-LOO saved in the fit (NULL for goal B)
 #   provenance    hashes and settings, checked by the report and on rerun
 # A goal D summary has only diagnostics, formula, priors, population, variance,
-# loo (NULL for the age-interaction model) and provenance.
+# loo (NULL for the age-interaction model) and provenance. The age-interaction
+# model's summary also has `draws` of its b_ and sigma parameters, for the age
+# predictions in analysis/prereg_goal_d.Rmd.
 
 library(dplyr)
 library(tidyr)
@@ -42,6 +44,7 @@ GOAL_D_FIT_DIR <- here("analysis", "models", "goal_d")
 GOAL_D_SUMMARY_DIR <- here("analysis", "models", "goal_d_summaries")
 # Goal D: 16 goal C models x 2 age halves, plus the age-interaction model.
 N_GOAL_D_FITS <- 33
+GOAL_D_AGE_NAME <- "d_age_interaction"
 
 SETTINGS <- list(
   # Sampler settings every fit must have (fit_prereg_models.R; see prereg_plan.md).
@@ -147,6 +150,8 @@ main <- function(goal_d) {
                        data_md5 = unname(tools::md5sum(DATA_FILE)),
                        bins_hash = rlang::hash(word_bins),
                        settings = SETTINGS)
+    # Marks the age model's summaries made with draws, so older ones are remade.
+    if (name == GOAL_D_AGE_NAME) provenance$has_draws <- TRUE
     if (file.exists(summary_file) && identical(readRDS(summary_file)$provenance, provenance)) {
       message(name, ": summary up to date, skipped")
       next
@@ -156,6 +161,9 @@ main <- function(goal_d) {
     check_fit(fit, name, model_data)
     if (goal_d) {
       fit_summary <- summarise_fit_basics(fit)
+      if (name == GOAL_D_AGE_NAME) {
+        fit_summary$draws <- as_draws_df(fit, variable = c("^b_", "^sigma$"), regex = TRUE)
+      }
     } else {
       # Goal B's two stories get separate bins; goal C pools them.
       bin_columns <- if (name == "b_two_task") c("row", "role", "bin", "story") else c("row", "role", "bin")

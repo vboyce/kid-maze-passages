@@ -264,6 +264,9 @@ see paper-b for something that used engaging -- feel free to update the skill to
     - Zipf beats raw frequency by more than 2 SE in 4 of 8 pairs in the older half and 1 of 8 in the younger; linear length beats log length by more than 2 SE in 7 of 8 (older) and 4 of 8 (younger). The younger half has fewer children and words (76 / 38,502 vs. 91 / 47,261), so smaller ELPD differences there partly reflect less data.
     - Slopes of the best model (log ms per SD), younger vs. older: surprisal 0.083 vs. 0.089, Zipf frequency 0.012 vs. 0.013, length 0.048 vs. 0.052; intercept 7.07 vs. 6.96 (older children faster).
   - Still pending: `d_age_interaction` (job 26420107, 24 h limit), waiting for maintenance to end (2026-10-20 21:00).
+- 2026-10-21: `d_age_interaction` (job 26420107) completed (`sacct` COMPLETED; started 2026-10-20 13:46, 37 min). Max R-hat 1.020 (`b_Intercept`, bulk ESS 373, tail ESS 787), no divergences, within the 10-19 convergence bar (max R-hat ≤ 1.037). Copied back, summarised with `summarise_prereg_fits.R d` (the 32 half summaries were skipped as up to date), and `prereg_goal_d.Rmd` rendered for the first time with no warnings; its tables and all three plots were checked against the summaries above.
+  - Age model (log ms; age in years, centered): age main effect −0.046 [−0.064, −0.028] per year (older children faster). The age interactions with all three slopes are small and their 95% intervals include 0: surprisal × age 0.0029 [−0.0005, 0.0062], Zipf frequency × age 0.0010 [−0.0029, 0.0049], length × age 0.0028 [−0.0009, 0.0065]. The main-effect slopes are close to the goal C ones (surprisal 0.087, Zipf frequency 0.013, length 0.050).
+  - `study1_analysis.Rmd`'s overview table and section D now point to `prereg_goal_d.Rmd`.
 
 ## Suggested order
 

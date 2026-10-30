@@ -57,7 +57,7 @@ stopifnot(nrow(goal_c_specs) == 16, !anyNA(goal_c_specs),
 
 RT_LABELS <- c(linear = "RT (Gaussian)", log = "log RT (lognormal)")
 PRED_LABELS <- c(linear = "probability", log = "surprisal")
-FREQ_LABELS <- c(linear = "frequency per billion", log = "Zipf frequency")
+FREQ_LABELS <- c(linear = "frequency per billion", log = "log10 frequency")
 LEN_LABELS <- c(linear = "length", log = "log length")
 
 goal_c_specs <- goal_c_specs |>

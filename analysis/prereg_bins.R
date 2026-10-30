@@ -8,7 +8,7 @@ MAX_LENGTH_BIN <- 10
 
 BINNED_PREDICTORS <- tibble::tibble(
   role = c("predictability", "frequency", "length"),
-  x_label = c("surprisal (bits)", "Zipf frequency", "length (characters)")
+  x_label = c("surprisal (bits)", "log10 frequency", "length (characters)")
 )
 
 # One row per word per binned predictor. `row` is the word's row in model_data

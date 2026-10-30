@@ -268,7 +268,7 @@ NS-Maze modeled RT on surprisal, length and frequency, with surprisal × length 
 
 ```{r effects, fig.height = 5, fig.width = 9}
 TERM_LABELS <- c(surprisal = "surprisal (per bit)", length = "length (per character)",
-                 zipf_frequency = "frequency (per Zipf unit)",
+                 zipf_frequency = "frequency (per log10 unit)",
                  `surprisal:length` = "surprisal × length", `length:zipf_frequency` = "frequency × length",
                  prev_surprisal = "previous word: surprisal", prev_length = "previous word: length",
                  prev_zipf_frequency = "previous word: frequency",
@@ -377,7 +377,7 @@ reader_slopes <- slope_words |>
   }) |>
   ungroup() |>
   mutate(predictor = factor(predictor, levels = c("zipf_frequency", "length", "surprisal"),
-                            labels = c("frequency (ms per Zipf unit)", "length (ms per character)",
+                            labels = c("frequency (ms per log10 unit)", "length (ms per character)",
                                        "surprisal (ms per bit)")))
 
 slope_summary <- reader_slopes |>
@@ -421,7 +421,7 @@ words |>
   facet_wrap(~ group) +
   scale_color_manual(values = STATUS_COLORS) +
   scale_shape_manual(values = STATUS_SHAPES) +
-  labs(x = "Word frequency (Zipf; mean of each decile)", y = "Error rate (first selection)",
+  labs(x = "Word frequency (log10; mean of each decile)", y = "Error rate (first selection)",
        color = NULL, shape = NULL, caption = "Dashed line: chance") +
   theme(legend.position = "top")
 ```

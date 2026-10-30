@@ -63,8 +63,8 @@ This report follows the pre-registration (`analysis/preregistration.md`; OSF [pz
 | B: per-child fits of each predictor on each passage, compared | [B2](#b2.-per-child-correlations-of-rt-with-each-predictor) | done: simple correlations, and per-child regression slopes on log RT with all three predictors (D2/F5) |
 | B: Rouder & Haaf two-task model, following Haller et al. | [B3](#b3.-two-task-model) | in `prereg_models.Rmd` |
 | **C. Regression and functional form:** Bayesian mixed models, log vs. linear scales | [C](#c.-regression-and-functional-form) | in `prereg_models.Rmd` (16-model grid and LOO) |
-| **D. Age:** age split-half, repeating C | [D](#d.-relationship-with-age) | **missing** |
-| D: best C model plus a continuous age interaction | [D](#d.-relationship-with-age) | **missing.** The RT-by-age plot is descriptive |
+| **D. Age:** age split-half, repeating C | [D](#d.-relationship-with-age) | in `prereg_goal_d.Rmd` (16-model grid and LOO in each half) |
+| D: best C model plus a continuous age interaction | [D](#d.-relationship-with-age) | in `prereg_goal_d.Rmd`. The RT-by-age plot here is descriptive |
 | *Not pre-registered* | [Additional analyses](#additional-analyses-not-pre-registered) | errors within the study; accuracy and RT across the session, including per-child trajectories; GAM of the shape of the surprisal effect (as in NS-Maze). Also in the exclusions section: RT of correct vs. error selections by exclusion status |
 
 # Methods
@@ -323,16 +323,39 @@ unfinished_repeats <- exclusion_flags |>
 
 Repeats of a session that did not finish: `r str_flatten_comma(unfinished_repeats$note, ", and ")`.
 
-```{r age-hist-kept}
+Children's ages by exclusion status. Each excluded session is counted under the first reason that drops it, in the order of the table above, so a repeat session that didn't finish counts as "did not finish".
+
+```{r age-hist-by-exclusion}
+AGE_STATUS_COLORS <- c("included" = SERIES_COLOR,
+                       "low accuracy" = "#eb6834",
+                       "did not finish" = "#1baf7a",
+                       "repeat" = "#9b59b6")
+
+age_status <- sessions |>
+  select(session, age_months) |>
+  left_join(first_reasons, by = "session") |>
+  mutate(status = case_when(
+    session %in% analysis_sessions ~ "included",
+    reason == "low_accuracy" ~ "low accuracy",
+    reason == "did_not_finish" ~ "did not finish",
+    reason %in% c("repeat_of_finished", "repeat_of_unfinished") ~ "repeat"
+  ))
+# Every session is in exactly one of the four groups.
+stopifnot(!anyNA(age_status$status),
+          sum(age_status$status == "included") == length(analysis_sessions))
+
 # Same bins as the all-sessions age histogram above.
-sessions |>
-  filter(session %in% analysis_sessions) |>
-  ggplot(aes(x = age_months)) +
+age_status |>
+  mutate(status = factor(status, levels = names(AGE_STATUS_COLORS))) |>
+  ggplot(aes(x = age_months, fill = status)) +
   geom_histogram(breaks = seq(96, max(sessions$age_months) + 3, by = 3), closed = "left",
-                 fill = SERIES_COLOR, color = "white") +
+                 color = "white") +
+  scale_fill_manual(values = AGE_STATUS_COLORS) +
   scale_x_continuous(breaks = seq(96, 156, by = 12), labels = \(m) m / 12) +
-  labs(x = "Age (years; bars are 3 months)", y = "Sessions",
-       title = str_c("Children's ages after exclusions (", length(analysis_sessions), " sessions)"))
+  labs(x = "Age (years; bars are 3 months)", y = "Sessions", fill = NULL,
+       title = str_c("Children's ages by exclusion status (", nrow(age_status), " sessions; ",
+                     length(analysis_sessions), " included)")) +
+  theme(legend.position = "top")
 ```
 
 RT of correct selections vs. errors, for every session with passage data and at least one error, colored by whether the session is kept. Excluded sessions are split by the first reason that drops them in the table above; since accuracy comes last, "accuracy" means sessions dropped only for accuracy. It keeps incorrect words and uses the `r MIN_RT` to `r MAX_RT` ms RT range. The RT is that of the first selection, so for an error it's the time to the wrong choice.
@@ -427,7 +450,7 @@ stopifnot(!anyNA(select(big3_words, surprisal_z, frequency_z, length_z, age_c)))
 One point per word in the two stories (not counting the first word of each sentence, which is never analyzed). Each plot's title gives the Pearson correlation.
 
 ```{r predictor-correlations}
-PREDICTOR_LABELS <- c(length = "Length (characters)", zipf_frequency = "Frequency (Zipf)",
+PREDICTOR_LABELS <- c(length = "Length (characters)", zipf_frequency = "Log10 frequency",
                       surprisal = "Surprisal (bits)")
 story_word_predictors <- word_predictors |> filter(word_position > 1)
 
@@ -504,7 +527,7 @@ story_rt |>
 For each session and each story separately, this is the Pearson correlation between RT (ms) and one predictor. It uses the analysis sample, correct words only, with the RT exclusions. The predictors are:
 
 * **word length**: number of characters, not counting punctuation at the start or end. Longer words should be slower (positive correlation).
-* **word frequency**: Zipf frequency from wordfreq (log10 of occurrences per billion words, plus 3). More frequent words should be faster (negative correlation).
+* **word frequency**: Zipf frequency from wordfreq (log10 of occurrences per billion words, which is log10 per million plus 3). More frequent words should be faster (negative correlation).
 * **surprisal**: GPT-2 (small) surprisal in bits, given the story so far. Less predictable words should be slower (positive correlation).
 
 For each predictor, the first plot shows each session's two correlations (one per story) by age, with a linear trend for each story. The second plot asks whether a child's correlation on one story predicts their correlation on the other.
@@ -664,12 +687,12 @@ Each child's slope here is fit independently, so it includes estimation noise, a
 
 # D. Relationship with age
 
-**Missing:** both pre-registered age analyses. The plan (`prereg_plan.md`, D12/F6) is to:
+**The pre-registered age models are in `analysis/prereg_goal_d.Rmd`** (plan: `prereg_plan.md`, D12/F6):
 
-* split at 10.5 years (126 months; children aged exactly 126 months are in the older half) and refit the goal C models in each half;
-* add centered age as a continuous interaction to the best-fitting goal C model.
+* the 16 goal C models refit to each age half, split at 10.5 years (126 months; children aged exactly 126 months are in the older half), and compared by PSIS-LOO within each half;
+* the best goal C model with centered age as a continuous interaction with each predictor.
 
-What's here so far is descriptive.
+What's here is descriptive.
 
 ## RT by age
 
@@ -748,14 +771,18 @@ item_errors |>
 
 ### Errors over the course of the study
 
+One line per story and story order, so the lines break where the first story ends.
+
 ```{r errors-by-order}
 study_words |>
-  summarize(error_rate = mean(error), .by = c(sentence_order, story_position)) |>
-  ggplot(aes(x = sentence_order, y = error_rate, color = story_position)) +
+  summarize(error_rate = mean(error), .by = c(sentence_order, topic, story_position)) |>
+  ggplot(aes(x = sentence_order, y = error_rate, color = topic, shape = story_position,
+             linetype = story_position, group = interaction(topic, story_position))) +
   geom_point(size = 2) +
-  geom_smooth(method = "lm", se = FALSE, linewidth = 0.7) +
-  scale_color_manual(values = c("first story" = "#2a78d6", "second story" = "#eb6834")) +
-  labs(x = "Sentence order in the session", y = "Error rate", color = NULL,
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.7) +
+  scale_color_manual(values = STORY_COLORS) +
+  labs(x = "Sentence order in the session", y = "Error rate", color = "Story",
+       shape = NULL, linetype = NULL,
        title = "Error rate by sentence order (mean over sessions)") +
   theme(legend.position = "top")
 ```

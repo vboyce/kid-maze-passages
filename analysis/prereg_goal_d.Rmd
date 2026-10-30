@@ -56,7 +56,7 @@ stopifnot(nrow(half_specs) == 32, !anyNA(half_specs),
 
 RT_LABELS <- c(linear = "RT (Gaussian)", log = "log RT (lognormal)")
 PRED_LABELS <- c(linear = "probability", log = "surprisal")
-FREQ_LABELS <- c(linear = "frequency per billion", log = "Zipf frequency")
+FREQ_LABELS <- c(linear = "frequency per billion", log = "log10 frequency")
 LEN_LABELS <- c(linear = "length", log = "log length")
 
 half_specs <- half_specs |>
@@ -214,7 +214,7 @@ half_specs |>
 The population-level slopes of `r AGE_MODEL_BASE` fit to each half, with 95% intervals (log ms per SD of the predictor).
 
 ```{r half-slopes, fig.height = 3, fig.width = 8}
-SLOPE_LABELS <- c(surprisal_z = "surprisal", zipf_frequency_z = "Zipf frequency", length_z = "length")
+SLOPE_LABELS <- c(surprisal_z = "surprisal", zipf_frequency_z = "log10 frequency", length_z = "length")
 half_slopes <- half_specs |>
   filter(c_name == AGE_MODEL_BASE) |>
   mutate(population = map(name, \(n) halves[[n]]$population)) |>
@@ -247,17 +247,51 @@ age_model$population |>
   kable(digits = 4, col.names = c("term", "estimate", "SE", "2.5%", "97.5%"))
 ```
 
-```{r age-interactions, fig.height = 3, fig.width = 8}
-INTERACTION_LABELS <- c(`surprisal_z:age_c` = "surprisal × age",
-                        `zipf_frequency_z:age_c` = "Zipf frequency × age",
-                        `length_z:age_c` = "length × age")
-age_interactions <- age_model$population |>
-  filter(term %in% names(INTERACTION_LABELS)) |>
-  mutate(term = factor(INTERACTION_LABELS[term], levels = INTERACTION_LABELS))
-stopifnot(nrow(age_interactions) == 3)
+## Predicted RT by age
 
-ggplot(age_interactions, aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = fct_rev(term))) +
-  geom_vline(xintercept = 0, color = "grey70") +
-  geom_pointrange(color = AGE_HALF_COLORS[["younger"]], size = 0.3, linewidth = 0.8) +
-  labs(x = "change in slope per year of age (log ms per SD; posterior mean, 95% interval)", y = NULL)
+The age model's predicted RT for a child at the mean age and at 1 SD below and above it (SD over children, one age per child). Each predictor is set to 1 SD below its mean, its mean, and 1 SD above, with the other two predictors at their means. These are population-level predictions (the by-child effects at 0), and the predicted RT is the mean of the lognormal, $\exp(\mu + \sigma^2/2)$, computed for each posterior draw. Points are posterior means, bars 95% intervals.
+
+```{r age-predictions, fig.height = 3.5, fig.width = 9}
+child_ages <- distinct(model_data, child, age_months)$age_months
+stopifnot(anyDuplicated(distinct(model_data, child, age_months)$child) == 0)
+# As in fit_prereg_models.R: age in years, centered on the mean age of the children.
+AGE_POINTS <- tibble(age_sd = c(-1, 0, 1),
+                     age_months = mean(child_ages) + age_sd * sd(child_ages),
+                     age_c = (age_months - mean(child_ages)) / 12,
+                     age_label = sprintf("%.1f years (%+d SD)", age_months / 12, as.integer(age_sd))) |>
+  mutate(age_label = if_else(age_sd == 0, sprintf("%.1f years (mean)", age_months / 12), age_label),
+         age_label = fct_inorder(age_label))
+AGE_POINT_COLORS <- set_names(c("#2a78d6", "#767676", "#eb6834"), levels(AGE_POINTS$age_label))
+SLOPE_TERMS <- c(surprisal = "surprisal_z", `log10 frequency` = "zipf_frequency_z", length = "length_z")
+
+draws <- age_model$draws
+stopifnot(!is.null(draws), all(str_c("b_", c("Intercept", "age_c", SLOPE_TERMS,
+                                            str_c(SLOPE_TERMS, ":age_c"))) %in% names(draws)))
+
+# One row per predictor value, age and posterior draw: the predicted mean RT.
+age_predictions <- expand_grid(predictor = names(SLOPE_TERMS), predictor_sd = c(-1, 0, 1),
+                               AGE_POINTS) |>
+  mutate(rt = pmap(list(predictor, predictor_sd, age_c), \(predictor, predictor_sd, age_c) {
+    term <- SLOPE_TERMS[[predictor]]
+    mu <- draws$b_Intercept + draws$b_age_c * age_c +
+      (draws[[str_c("b_", term)]] + draws[[str_c("b_", term, ":age_c")]] * age_c) * predictor_sd
+    exp(mu + draws$sigma^2 / 2)
+  })) |>
+  mutate(estimate = map_dbl(rt, mean),
+         lower = map_dbl(rt, \(r) quantile(r, 0.025)),
+         upper = map_dbl(rt, \(r) quantile(r, 0.975)),
+         predictor = factor(predictor, levels = names(SLOPE_TERMS))) |>
+  select(-rt)
+stopifnot(nrow(age_predictions) == 27)
+
+ggplot(age_predictions, aes(x = predictor_sd, y = estimate, ymin = lower, ymax = upper,
+                            color = age_label, shape = age_label)) +
+  geom_line(position = position_dodge(width = 0.3)) +
+  geom_pointrange(size = 0.3, linewidth = 0.8, position = position_dodge(width = 0.3)) +
+  facet_wrap(~ predictor) +
+  scale_x_continuous(breaks = c(-1, 0, 1), labels = c("−1 SD", "mean", "+1 SD")) +
+  scale_color_manual(values = AGE_POINT_COLORS) +
+  labs(x = "Predictor value (other predictors at their means)", y = "Predicted RT (ms)",
+       color = "Age", shape = "Age") +
+  theme(legend.position = "top")
 ```
