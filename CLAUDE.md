@@ -20,8 +20,8 @@ by the task.
 | `analysis/docs/` | notes |
 | `analysis/preregistration/` | readonly |
 | `analysis/reports/`, `analysis/models/` | generated |
-| `data/raw/`, `data/hand-coded/` | readonly (identifiable data) |
-| `data/generated/`, `data_clean/` | generated |
+| `data/identifiable/` (`raw/`, `hand-coded/`, `generated/`) | identifiable: Claude never reads it |
+| `data_clean/` | generated (de-identified) |
 | `chs_output/`, `deploy_experiment/` | generated |
 | `presentations/scripts/` | pipeline |
 | `presentations/figures*/` | generated |
@@ -33,15 +33,17 @@ Root files: `ai-use-log.md` is maintained by the `log-ai-use` skill;
 `study_image.png` is the CHS study image (readonly).
 
 Enforced in `.claude/settings.json` (local, not committed):
-- `deny` (no edits even with approval): generated folders, `data/raw/`,
+- `Read` deny (no reading or editing): `data/identifiable/`, also denied globally;
+- `deny` (no edits even with approval): generated folders,
   `analysis/preregistration/`, `deprecated/`;
-- `ask` (every edit needs the user's manual approval): `data/hand-coded/`,
-  `stimuli/source/`, `stimuli/hand-coded/`.
+- `ask` (every edit needs the user's manual approval): `stimuli/source/`,
+  `stimuli/hand-coded/`.
 These rules only load when the session is started in this repo's root.
 
 ## Running things
 
 - Tests (experiment code only): `./script/test_fast`
-- Import: `Rscript analysis/import_data.R` (rewrites `data_clean/`; diff against git)
+- Import: `Rscript analysis/import_data.R` (reads `data/identifiable/`, so the user runs it,
+  in their own terminal; it rewrites `data_clean/`, diff against git)
 - Reports: see the render command at the top of each `analysis/*.Rmd`
 - CHS bundle: `bash stimuli-build/build_chs.sh`

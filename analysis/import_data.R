@@ -41,11 +41,11 @@ library(here)
 
 EXPORT_FILE <- "10-13-2026-all-responses.json"
 
-raw_path <- here("data", "raw", EXPORT_FILE)
-key_path <- here("data", "hand-coded", "participant_key.csv")
-coding_path <- here("data", "hand-coded", "demographic_coding.csv")
-coding_todo_path <- here("data", "hand-coded", "demographic_coding_TODO.csv")
-feedback_path <- here("data", "generated", "feedback.csv")
+raw_path <- here("data", "identifiable", "raw", EXPORT_FILE)
+key_path <- here("data", "identifiable", "hand-coded", "participant_key.csv")
+coding_path <- here("data", "identifiable", "hand-coded", "demographic_coding.csv")
+coding_todo_path <- here("data", "identifiable", "hand-coded", "demographic_coding_TODO.csv")
+feedback_path <- here("data", "identifiable", "generated", "feedback.csv")
 clean_dir <- here("data_clean")
 passages_js_path <- here("experiment", "src", "passages.js")
 

@@ -11,7 +11,7 @@ knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("an
 Follows the pre-registration (analysis/preregistration/preregistration.md); the overview table
 maps each pre-registered analysis to its section. Reads the de-identified files
 in data_clean/ (written by analysis/import_data.R); only the data-collection
-date range comes from data/hand-coded/participant_key.csv.
+date range comes from data/identifiable/hand-coded/participant_key.csv.
   Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd", output_dir = "analysis/reports")'
 -->
 
@@ -115,7 +115,7 @@ Relatively even counterbalancing.
 ```{r dates}
 # Session dates are identifying (with age, they give a birthdate), so they're
 # only in data/; only the range is reported here.
-key_path <- here("data", "hand-coded", "participant_key.csv")
+key_path <- here("data", "identifiable", "hand-coded", "participant_key.csv")
 if (!file.exists(key_path)) stop("Need ", key_path, " for the data-collection date range.")
 session_dates <- read_csv(key_path, show_col_types = FALSE) |> pull(date_created) |> as_date()
 stopifnot(length(session_dates) == nrow(sessions))

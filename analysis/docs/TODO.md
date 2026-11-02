@@ -22,7 +22,7 @@ Planned analyses for expt-1. The current data (08-14-2026 export) is a first ~10
 
 ## Import / data setup
 
-- [x] Hand-code conditions, languages, and parent feedback categories into `data/hand-coded/demographic_coding.csv` (all 97 sessions with free text in the 10-13-2026 export), then run `analysis/import_data.R`.
+- [x] Hand-code conditions, languages, and parent feedback categories into `data/identifiable/hand-coded/demographic_coding.csv` (all 97 sessions with free text in the 10-13-2026 export), then run `analysis/import_data.R`.
 - [ ] Hand-code the children's exit-survey answers if counts are wanted. `analysis/feedback_summary.Rmd` only lists them.
 - [ ] Fix formatting issues in the rendered `analysis/reports/feedback_summary.html` (flagged 10-15-2026; specifics not yet noted).
 - [ ] Clean up the "Accuracy and RT across the session" section of `analysis/study1_analysis.Rmd` (flagged 10-19-2026; specifics not yet noted).
@@ -31,7 +31,7 @@ Planned analyses for expt-1. The current data (08-14-2026 export) is a first ~10
 - [x] Add a `topic` column to `maze.csv` (dinosaurs / whales), recovered by matching each trial's words against `experiment/src/passages.js`. `passage` is still the presentation position (1 or 2).
 - [x] Rewrite `analysis/basic_analysis.Rmd`. Replaced by `analysis/study1_analysis.Rmd`, which follows the study 1 analysis outline; `basic_analysis.Rmd` (the Quarto template) can be deleted.
 - [x] Delete the old import outputs in `data/` (`08-14-2026_all-responses_*.csv`); the exit-survey one contains birthdates.
-- [ ] Cross-study linking of children/families: deferred. Re-export from CHS with global IDs when needed and join on `response_id` in `data/hand-coded/participant_key.csv`. Then decide: lab master key file vs. keyed hash.
+- [ ] Cross-study linking of children/families: deferred. Re-export from CHS with global IDs when needed and join on `response_id` in `data/identifiable/hand-coded/participant_key.csv`. Then decide: lab master key file vs. keyed hash.
 
 ## Sanity checks on the distribution of the data
 
@@ -87,5 +87,5 @@ Decide on exclusion criteria and a set of related robustness tests. Focus on ses
 
 - [ ] Power planning.
 - [ ] Age planning for the materials.
-- [ ] Use children's and parents' feedback (`data/generated/feedback.csv`) to plan the length and topics of future materials.
+- [ ] Use children's and parents' feedback (`data/identifiable/generated/feedback.csv`) to plan the length and topics of future materials.
 - [ ] Fold the user's notes in `notes/Lessons learned from Expt.txt` (untracked: UI issues like on-screen key labels taken for buttons and caps lock; random guessers; recording video during assent; a help button) into `notes/TODO.md`'s expt-2 list.

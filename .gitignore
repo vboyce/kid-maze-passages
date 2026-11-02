@@ -49,3 +49,6 @@ notes/*
 # Presentations: only the figure-generating scripts are tracked
 presentations/*
 !presentations/scripts/
+
+# Identifiable participant data: never commit
+**/identifiable/

@@ -13,9 +13,9 @@ with the families we kept, with US and Cambridge children, and with other
 published child samples. Background and sources: analysis/docs/chs_population_notes.md.
 
 Reads:
-  data/raw/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
+  data/identifiable/raw/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
       snapshot per response (identifiable; gitignored), and its -dict.csv
-  data/hand-coded/participant_key.csv       response uuid -> session/child/family
+  data/identifiable/hand-coded/participant_key.csv       response uuid -> session/child/family
   data_clean/sessions.csv, data_clean/model_data.csv
   analysis/demographic_benchmarks.csv        census benchmarks, with sources
 Only aggregates are reported; free-text answers are never printed.
@@ -35,10 +35,10 @@ POPULATION_SHAPES <- c("our US families" = 16, "US" = 17, "Cambridge" = 15, "Mid
 FISHER_SIMULATIONS <- 1e5
 set.seed(2026)
 
-snapshots <- read_csv(here("data", "raw", "10-19-2026-demographic-snapshots.csv"),
+snapshots <- read_csv(here("data", "identifiable", "raw", "10-19-2026-demographic-snapshots.csv"),
                       col_types = cols(.default = "c"))
-dictionary <- read_csv(here("data", "raw", "10-19-2026-demographic-snapshots-dict.csv"), show_col_types = FALSE)
-key <- read_csv(here("data", "hand-coded", "participant_key.csv"), show_col_types = FALSE)
+dictionary <- read_csv(here("data", "identifiable", "raw", "10-19-2026-demographic-snapshots-dict.csv"), show_col_types = FALSE)
+key <- read_csv(here("data", "identifiable", "hand-coded", "participant_key.csv"), show_col_types = FALSE)
 sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
 kept_sessions <- unique(read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)$session)
 benchmarks <- read_csv(here("analysis", "demographic_benchmarks.csv"), show_col_types = FALSE)

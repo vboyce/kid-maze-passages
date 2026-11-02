@@ -49,7 +49,7 @@ There are `r nrow(sessions)` sessions in total. Of these, `r nrow(parent)` have 
 
 # Parent feedback
 
-Parent feedback was hand-coded in `data/hand-coded/demographic_coding.csv`. Only the codes are used here, not the raw text. One piece of feedback can be in several categories.
+Parent feedback was hand-coded in `data/identifiable/hand-coded/demographic_coding.csv`. Only the codes are used here, not the raw text. One piece of feedback can be in several categories.
 
 ```{r parent-counts}
 parent |>
