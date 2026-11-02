@@ -40,3 +40,12 @@ analysis/models/
 
 # SLURM job logs from Engaging
 analysis/cluster/logs/
+
+# Personal notes: only the repo TODO and the folder-type note are tracked
+notes/*
+!notes/TODO.md
+!notes/CLAUDE.md
+
+# Presentations: only the figure-generating scripts are tracked
+presentations/*
+!presentations/scripts/
