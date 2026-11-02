@@ -1340,3 +1340,222 @@ ggplot(gam_curves, aes(x = bits, y = fit)) +
   labs(x = "Surprisal (bits)", y = "Predicted mean RT (ms)",
        title = "GAM: mean RT by surprisal, children in the analysis sample")
 ```
+
+## Checks on the predictors (by-word means)
+
+Exploratory checks on choices in how the words and predictors are set up, using the same by-word mean RTs as the GAM. Each row of the table below adds one term, or one set of terms, to a linear version of the GAM:
+
+`mean RT ~ surprisal + previous surprisal + frequency × length + previous frequency × previous length`
+
+The checks:
+
+* **Log and linear predictability.** Surprisal is −log probability. Adding the probability itself (on a linear scale) tests whether RT depends on predictability in a way surprisal alone misses.
+* **Which words.** Sentence-final words may carry wrap-up time, and words with attached punctuation (all commas here) are scored by GPT-2 with the punctuation, while length and frequency ignore it. Each gets an indicator. Every sentence-final word has punctuation, so the punctuation indicator is only for words inside a sentence.
+* **Multi-token words.** A word's surprisal is summed over its GPT-2 tokens. If that sum over- or under-states how hard the word is, multi-token words would be read faster or slower than their surprisal predicts, so this adds a multi-token indicator and its interaction with surprisal.
+
+These are by-word means (each word's RT averaged over children), so they say nothing about differences between children. Trial-level versions would need refitting the brms models.
+
+```{r predictor-checks-data}
+# Each word's text, token count, and whether it ends its sentence.
+word_details <- passages |>
+  mutate(sentence_final = word_position == max(word_position), .by = c(topic, sentence)) |>
+  select(topic, sentence, word_position, word, sentence_final) |>
+  left_join(word_predictors |> select(topic, sentence, word_position, n_tokens),
+            by = c("topic", "sentence", "word_position"))
+
+predictor_check_means <- gam_word_means |>
+  left_join(word_details, by = c("topic", "sentence", "word_position")) |>
+  mutate(mid_sentence_punctuation = !sentence_final & str_detect(word, "^[[:punct:]]|[[:punct:]]$"),
+         multi_token = n_tokens > 1,
+         probability = 2^-surprisal_bits,
+         probability = probability - mean(probability))
+stopifnot(!anyNA(predictor_check_means),
+          nrow(predictor_check_means) == nrow(gam_word_means))
+```
+
+`r sum(predictor_check_means$sentence_final)` sentence-final words, `r sum(predictor_check_means$mid_sentence_punctuation)` words inside a sentence with attached punctuation, and `r sum(predictor_check_means$multi_token)` multi-token words, out of `r nrow(predictor_check_means)`.
+
+```{r predictor-checks}
+PREDICTOR_CHECK_BASE <- rt ~ surprisal + prev_surprisal + zipf_frequency * length +
+  prev_zipf_frequency * prev_length
+PREDICTOR_CHECK_ADDITIONS <- c(
+  "probability (linear)" = "probability",
+  "sentence-final; punctuation inside a sentence" = "sentence_final + mid_sentence_punctuation",
+  "multi-token, and its interaction with surprisal" = "multi_token * surprisal"
+)
+
+base_check_model <- lm(PREDICTOR_CHECK_BASE, data = predictor_check_means)
+predictor_check_models <- map(PREDICTOR_CHECK_ADDITIONS, \(added) {
+  lm(update(PREDICTOR_CHECK_BASE, str_c(". ~ . + ", added)), data = predictor_check_means)
+})
+
+# The terms each model adds, with its AIC relative to the base model.
+imap(predictor_check_models, \(model, addition) {
+  broom::tidy(model) |>
+    filter(!term %in% names(coef(base_check_model))) |>
+    mutate(addition = addition, aic_vs_base = AIC(model) - AIC(base_check_model))
+}) |>
+  list_rbind() |>
+  transmute(addition, term, estimate_ms = round(estimate, 1), se = round(std.error, 1),
+            p = signif(p.value, 2), aic_vs_base = round(aic_vs_base, 1)) |>
+  knitr::kable(caption = str_c("Terms added to the base model (", nrow(predictor_check_means),
+                               " words). Estimates are in ms of mean RT; surprisal is in bits and ",
+                               "probability is centered. Negative AIC vs. base: the addition improves fit."))
+```
+
+### Surprisal with the first story as context
+
+The surprisals above give GPT-2 only the current story as context. But a child reading their second story had just read the first, so the first story is also context. `analysis/word_predictors.py --full-context` (`data_clean/word_predictors_full_context.csv`) also scores each story read second, after the other story, as continuous text. This compares the two versions as predictors of second-story RT. The words and the model are as in the base model above, but the by-word means are over only the children who read that story second.
+
+```{r full-context-data}
+full_context_predictors <- read_csv(here("data_clean", "word_predictors_full_context.csv"),
+                                    show_col_types = FALSE)
+# Story-only surprisal must be what the rest of the report uses.
+stopifnot(
+  nrow(full_context_predictors) == 2 * nrow(word_predictors),
+  isTRUE(all.equal(full_context_predictors |> filter(is.na(read_after)) |>
+                     select(topic, sentence, word_position, surprisal) |> arrange(topic, sentence, word_position),
+                   word_predictors |> select(topic, sentence, word_position, surprisal) |>
+                     arrange(topic, sentence, word_position)))
+)
+
+# Each word's surprisal when its story is read second, both ways, with the
+# previous word's, and frequency and length as before.
+second_story_predictors <- word_predictors |>
+  select(topic, sentence, word_position, length, zipf_frequency, story_only = surprisal) |>
+  left_join(full_context_predictors |> filter(!is.na(read_after)) |>
+              select(topic, sentence, word_position, full_context = surprisal),
+            by = c("topic", "sentence", "word_position")) |>
+  arrange(topic, sentence, word_position) |>
+  mutate(across(c(length, zipf_frequency, story_only, full_context), lag, .names = "prev_{.col}"),
+         .by = topic)
+
+second_story_means <- analysis_words |>
+  filter(passage == 2) |>
+  arrange(session, sentence, word_position) |>
+  # as in the GAM: correct, before any mistake in the sentence, RT in range
+  mutate(after_mistake = lag(cumsum(correct == 0), default = 0) > 0, .by = c(session, sentence)) |>
+  filter(correct == 1, !after_mistake, rt >= MIN_RT, rt <= MAX_RT) |>
+  summarize(rt = mean(rt), children = n(), .by = c(topic, sentence, word_position)) |>
+  left_join(second_story_predictors, by = c("topic", "sentence", "word_position"))
+stopifnot(!anyNA(second_story_means),
+          !anyDuplicated(select(second_story_means, topic, sentence, word_position)))
+```
+
+`r nrow(second_story_means)` words, each averaged over `r min(second_story_means$children)`–`r max(second_story_means$children)` children who read that story second. The two surprisals correlate at `r round(cor(second_story_means$story_only, second_story_means$full_context), 3)`; the words where they differ most:
+
+```{r full-context-differences}
+second_story_means |>
+  left_join(word_details |> select(topic, sentence, word_position, word),
+            by = c("topic", "sentence", "word_position")) |>
+  mutate(change = full_context - story_only) |>
+  slice_max(abs(change), n = 8) |>
+  transmute(topic, sentence, word, story_only = round(story_only, 2),
+            full_context = round(full_context, 2), mean_rt = round(rt)) |>
+  knitr::kable(caption = "Surprisal (bits) of second-story words, story only vs. with the first story as context")
+```
+
+```{r full-context-models}
+# The base model, with either surprisal for the current and previous word.
+fit_second_story <- function(surprisal_version) {
+  formula <- str_glue("rt ~ {surprisal_version} + prev_{surprisal_version} + ",
+                      "zipf_frequency * length + prev_zipf_frequency * prev_length")
+  lm(as.formula(formula), data = second_story_means)
+}
+SURPRISAL_VERSIONS <- c("story only" = "story_only", "with the first story" = "full_context")
+second_story_models <- map(SURPRISAL_VERSIONS, fit_second_story)
+
+imap(second_story_models, \(model, version) {
+  tibble(surprisal = version,
+         slope_ms_per_bit = coef(model)[[SURPRISAL_VERSIONS[[version]]]],
+         r_squared = summary(model)$r.squared, aic = AIC(model))
+}) |>
+  list_rbind() |>
+  mutate(aic_vs_story_only = aic - first(aic)) |>
+  mutate(across(where(is.double), \(x) round(x, 3))) |>
+  knitr::kable(caption = "Second-story by-word mean RT, with each version of surprisal")
+```
+
+## Is the surprisal effect linear? (trial-level GAM)
+
+The exploratory test planned in `analysis/docs/prereg_plan.md` (goal C, "Exploratory addition"; not pre-registered). The by-word GAM above can't separate a nonlinear effect from word-level noise, so this fits every trial with `mgcv::bam`, with random intercepts and surprisal slopes by child and a random intercept by word. The data are the RT words used by the pre-registered models (correct first selections between `r MIN_RT` and `r MAX_RT` ms, after-mistake words kept; first word of each sentence dropped).
+
+Two models are compared on each RT scale (ms and log ms), with the same controls as the GAM above (previous word's surprisal, `te(frequency, length)` for the current and previous word):
+
+* **linear**: surprisal as a linear term;
+* **smooth**: `s(surprisal)`.
+
+The linear part of a thin-plate smooth isn't penalized, so both models have the same fixed effects, and their fast-REML (`discrete = TRUE`) fits can be compared. The smooth model is preferred if its AIC is lower; its edf is near 1 if the curve is close to linear. "Linear" means something different on each scale: linear in log ms is exponential in ms.
+
+```{r surprisal-linearity-fits}
+linearity_data <- rt_words |>
+  inner_join(gam_predictors |> select(-word, -n_tokens), by = c("topic", "sentence", "word_position")) |>
+  mutate(child = factor(session),
+         word_id = factor(str_c(topic, sentence, word_position, sep = "_")))
+stopifnot(!anyNA(select(linearity_data, rt, surprisal, prev_surprisal, zipf_frequency, length,
+                        prev_zipf_frequency, prev_length)),
+          nrow(linearity_data) == nrow(rt_words))
+
+LINEARITY_CONTROLS <- str_c("s(prev_surprisal) + te(zipf_frequency, length) + ",
+                            "te(prev_zipf_frequency, prev_length) + s(child, bs = 're') + ",
+                            "s(child, surprisal, bs = 're') + s(word_id, bs = 're')")
+LINEARITY_SURPRISAL_TERMS <- c(linear = "surprisal", smooth = "s(surprisal)")
+RT_SCALES <- c(ms = "rt", "log ms" = "log(rt)")
+
+linearity_fits <- expand_grid(scale = names(RT_SCALES), model = names(LINEARITY_SURPRISAL_TERMS)) |>
+  mutate(fit = map2(scale, model, \(scale, model) {
+    formula <- as.formula(str_c(RT_SCALES[[scale]], " ~ ", LINEARITY_SURPRISAL_TERMS[[model]],
+                                " + ", LINEARITY_CONTROLS))
+    mgcv::bam(formula, data = linearity_data, method = "fREML", discrete = TRUE)
+  }))
+```
+
+`r nrow(linearity_data)` trials from `r nlevels(linearity_data$child)` children on `r nlevels(linearity_data$word_id)` words.
+
+```{r surprisal-linearity-table}
+linearity_fits |>
+  mutate(aic = map_dbl(fit, AIC),
+         surprisal_edf = map2_dbl(fit, model, \(fit, model) {
+           if (model == "smooth") summary(fit)$s.table["s(surprisal)", "edf"] else 1
+         })) |>
+  mutate(aic_vs_linear = aic - aic[model == "linear"], .by = scale) |>
+  transmute(scale, model, surprisal_edf = round(surprisal_edf, 2), aic_vs_linear = round(aic_vs_linear, 1)) |>
+  knitr::kable(caption = "Linear vs. smooth surprisal, trial level. Negative aic_vs_linear: the smooth fits better.")
+```
+
+The predicted RT across surprisal from each model, in ms (the log-ms models are exponentiated, so they show the median). Random effects are left out and the other predictors are at their means. Bands are ±2 SE; the rug shows the words' surprisals, so the curves above about 10 bits rest on few words.
+
+```{r surprisal-linearity-curves, fig.width = 10, fig.height = 4.5}
+LINEARITY_RANDOM_EFFECTS <- c("s(child)", "s(surprisal,child)", "s(word_id)")
+surprisal_grid <- tibble(surprisal = seq(min(linearity_data$surprisal),
+                                         quantile(linearity_data$surprisal, 0.99), length.out = 200)) |>
+  mutate(prev_surprisal = mean(linearity_data$prev_surprisal),
+         zipf_frequency = mean(linearity_data$zipf_frequency), length = mean(linearity_data$length),
+         prev_zipf_frequency = mean(linearity_data$prev_zipf_frequency),
+         prev_length = mean(linearity_data$prev_length),
+         # any level: the random effects are excluded from the prediction
+         child = linearity_data$child[1], word_id = linearity_data$word_id[1])
+
+linearity_curves <- linearity_fits |>
+  mutate(curve = map2(fit, scale, \(fit, scale) {
+    pred <- predict(fit, surprisal_grid, se.fit = TRUE, exclude = LINEARITY_RANDOM_EFFECTS)
+    back <- if (scale == "log ms") exp else identity
+    tibble(surprisal = surprisal_grid$surprisal, fit = back(pred$fit),
+           lower = back(pred$fit - 2 * pred$se.fit), upper = back(pred$fit + 2 * pred$se.fit))
+  })) |>
+  select(scale, model, curve) |>
+  unnest(curve) |>
+  mutate(scale = str_c("fit on ", scale))
+
+ggplot(linearity_curves, aes(x = surprisal, y = fit, color = model, fill = model)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.15, color = NA) +
+  geom_line(linewidth = 1) +
+  geom_rug(data = distinct(linearity_data, word_id, surprisal), aes(x = surprisal),
+           inherit.aes = FALSE, alpha = 0.15, length = unit(0.03, "npc")) +
+  facet_wrap(~ scale) +
+  scale_color_manual(values = c(linear = "#767676", smooth = SERIES_COLOR)) +
+  scale_fill_manual(values = c(linear = "#767676", smooth = SERIES_COLOR)) +
+  labs(x = "Surprisal (bits)", y = "Predicted RT (ms)", color = NULL, fill = NULL,
+       title = "Trial-level GAM: RT by surprisal, linear vs. smooth") +
+  theme(legend.position = "top")
+```
