@@ -32,9 +32,12 @@ by the task.
 Root files: `ai-use-log.md` is maintained by the `log-ai-use` skill;
 `study_image.png` is the CHS study image (readonly).
 
-Readonly and generated folders are enforced by `deny` rules in
-`.claude/settings.json`. Those rules only load when the session is started in
-this repo's root.
+Enforced in `.claude/settings.json` (local, not committed):
+- `deny` (no edits even with approval): generated folders, `data/raw/`,
+  `analysis/preregistration/`, `deprecated/`;
+- `ask` (every edit needs the user's manual approval): `data/hand-coded/`,
+  `stimuli/source/`, `stimuli/hand-coded/`.
+These rules only load when the session is started in this repo's root.
 
 ## Running things
 
