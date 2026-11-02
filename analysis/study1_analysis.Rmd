@@ -985,6 +985,283 @@ plot_trajectories("rt", "RT, correct selections (ms, log scale)",
   scale_y_log10(breaks = scales::breaks_log(n = 8))
 ```
 
+## What are the low-accuracy children doing?
+
+Three exploratory looks at the errors, all on the non-repeat sessions, grouped by status as in the per-child trajectories above. Each asks whether the low-accuracy children read carelessly throughout, or read and then switch to pressing keys without reading (button mashing). As elsewhere, the first word of each sentence is left out.
+
+```{r mashing-data}
+MIN_WORDS_FOR_SESSION <- 60
+# Shortest stretch of words the change-point split may leave on either side.
+MIN_SEGMENT_WORDS <- 20
+
+# Non-repeat passage words in reading order, with each session's status and
+# the word-level predictors.
+status_words <- passage_words |>
+  filter(word_position > 1) |>
+  inner_join(trajectory_status |> filter(!is.na(status)), by = "session") |>
+  left_join(word_predictors |> select(topic, sentence, word_position, surprisal, length, zipf_frequency),
+            by = c("topic", "sentence", "word_position")) |>
+  arrange(session, trial_index, word_position) |>
+  mutate(word_order = row_number(), .by = session) |>
+  mutate(status = factor(status, levels = names(TRAJECTORY_STATUS_COLORS)))
+stopifnot(!anyNA(select(status_words, status, surprisal, length, zipf_frequency, correct, rt)),
+          !anyDuplicated(select(status_words, session, trial_index, word_position)))
+
+# Sessions with too few words for a per-session model or change point are left out.
+mashing_sessions <- status_words |>
+  count(session, status, name = "n_words") |>
+  filter(n_words >= MIN_WORDS_FOR_SESSION)
+mashing_words <- status_words |> filter(session %in% mashing_sessions$session)
+
+# Sessions with too few correct RTs in range to fit a per-session RT model.
+MIN_RT_WORDS_FOR_MODEL <- 30
+no_rt_model_sessions <- mashing_words |>
+  summarize(n_rt_words = sum(correct == 1 & rt >= MIN_RT & rt <= MAX_RT), .by = session) |>
+  filter(n_rt_words < MIN_RT_WORDS_FOR_MODEL)
+```
+
+`r nrow(mashing_sessions)` sessions have at least `r MIN_WORDS_FOR_SESSION` scored words (`r str_flatten_comma(str_c(table(mashing_sessions$status), " ", names(table(mashing_sessions$status))))`). `r n_short <- n_distinct(status_words$session) - nrow(mashing_sessions); if (n_short == 0) "No non-repeat session with passage data has fewer." else str_c("The other ", n_short, " stopped very early and are left out.")`
+
+### Are errors faster than expected?
+
+If a child is button mashing, their errors should come faster than they would take to read the word. If they read and then pick the wrong word, an error should take about as long as reading the word does. For each session, a linear model of log RT on surprisal, length, and frequency is fit to that child's correct selections between `r MIN_RT` and `r MAX_RT` ms. It gives the RT expected for every word, given how fast that child reads and how hard the word is. An error's residual is its log RT minus the expected log RT: 0 is as expected, and negative is faster (−0.69 is half the expected time).
+
+Errors under `r MIN_RT` ms are too fast to have been read and can't be put on a log scale, so they're counted separately. A session needs at least `r MIN_RT_WORDS_FOR_MODEL` correct selections in the RT range for its model; `r if (nrow(no_rt_model_sessions) == 0) "all have" else str_c(str_flatten_comma(str_c(no_rt_model_sessions$session, " (", no_rt_model_sessions$n_rt_words, ")")), " don't, and are left out of this part")`.
+
+```{r error-rt-residuals}
+# Per session: the model of log RT on the correct words, applied to every word.
+expected_rt_words <- mashing_words |>
+  filter(!session %in% no_rt_model_sessions$session) |>
+  nest(.by = c(session, status)) |>
+  mutate(data = map(data, \(words) {
+    fit <- lm(log(rt) ~ surprisal + length + zipf_frequency,
+              data = filter(words, correct == 1, rt >= MIN_RT, rt <= MAX_RT))
+    mutate(words, expected_log_rt = predict(fit, newdata = words))
+  })) |>
+  unnest(data) |>
+  # the word after an error is correct but follows the retry
+  mutate(after_error = lag(correct, default = 1) == 0 & word_position > 2,
+         .by = c(session, trial_index))
+stopifnot(!anyNA(expected_rt_words$expected_log_rt))
+
+error_residuals <- expected_rt_words |>
+  filter(correct == 0, rt >= MIN_RT, rt <= MAX_RT) |>
+  mutate(residual = log(rt) - expected_log_rt)
+
+session_error_speed <- expected_rt_words |>
+  filter(correct == 0) |>
+  summarize(n_errors = n(),
+            too_fast = mean(rt < MIN_RT),
+            median_residual = median(log(rt[rt >= MIN_RT & rt <= MAX_RT]) -
+                                       expected_log_rt[rt >= MIN_RT & rt <= MAX_RT]),
+            .by = c(session, status)) |>
+  left_join(session_accuracy |> select(session, accuracy), by = "session")
+
+ggplot(error_residuals, aes(x = residual, fill = status)) +
+  geom_vline(xintercept = 0, color = "grey40") +
+  geom_histogram(binwidth = 0.1, color = "white") +
+  facet_wrap(~ status, scales = "free_y") +
+  scale_fill_manual(values = TRAJECTORY_STATUS_COLORS, guide = "none") +
+  labs(x = "Error RT relative to expected (log RT residual)", y = "Errors",
+       title = "Error RTs relative to each child's expected RT for that word",
+       subtitle = str_c("Errors between ", MIN_RT, " and ", MAX_RT, " ms. ",
+                        "0 = as expected; negative = faster."))
+
+ggplot(session_error_speed, aes(x = accuracy, y = median_residual, color = status, shape = status)) +
+  geom_hline(yintercept = 0, color = "grey40") +
+  geom_vline(xintercept = ACCURACY_THRESHOLD, color = "grey40", linetype = "dashed") +
+  geom_point(aes(size = n_errors), alpha = 0.7) +
+  scale_color_manual(values = TRAJECTORY_STATUS_COLORS) +
+  scale_shape_manual(values = TRAJECTORY_STATUS_SHAPES) +
+  scale_size_area(max_size = 5) +
+  labs(x = "Accuracy", y = "Median error residual (log RT)", color = NULL, shape = NULL,
+       size = "Errors", title = "How fast each session's errors are, relative to expected") +
+  theme(legend.position = "top", legend.box = "vertical")
+```
+
+```{r error-rt-summary}
+expected_rt_words |>
+  filter(rt >= MIN_RT, rt <= MAX_RT) |>
+  mutate(selection = case_when(correct == 0 ~ "error",
+                               after_error ~ "correct, after an error",
+                               TRUE ~ "correct, other"),
+         residual = log(rt) - expected_log_rt) |>
+  summarize(words = n(), median_residual = median(residual), .by = c(status, selection)) |>
+  bind_rows(expected_rt_words |>
+              filter(correct == 0) |>
+              summarize(words = n(), share_under_min_rt = mean(rt < MIN_RT), .by = status) |>
+              mutate(selection = "error, any RT")) |>
+  arrange(status, selection) |>
+  mutate(across(where(is.double), \(x) round(x, 3))) |>
+  knitr::kable(caption = str_c("Median log-RT residual by kind of selection (between ", MIN_RT, " and ",
+                               MAX_RT, " ms), and the share of errors under ", MIN_RT, " ms."))
+```
+
+"Correct, after an error" is the first word after a mistake in the same sentence, to check whether children answer the next word faster or slower after a mistake. By construction, the residuals of correct words average close to 0 within each session.
+
+### Are errors spread evenly over children?
+
+If every child had the same chance of an error on a given word (different words can differ), the errors on each word would be binomial, and how the errors are spread over children would depend only on which words each child read. The test keeps each word's error count fixed, and shuffles which of the sessions that read the word made those errors. This is the null: children differ only in which words they read. If the observed per-session error rates are more spread out than the shuffled ones, errors are concentrated in some children beyond word difficulty (overdispersion).
+
+The statistic is the variance across sessions of the per-session error rate. It's computed for all the non-repeat sessions, and for the kept sessions alone (so the low-accuracy children aren't the whole story).
+
+```{r error-overdispersion}
+N_SHUFFLES <- 1000
+set.seed(20261102)
+
+# Variance across sessions of the error rate, after shuffling errors among
+# the sessions that read each word (or not, for the observed value).
+error_rate_variance <- function(words, shuffle) {
+  words |>
+    mutate(error = if (shuffle) sample(1 - correct) else 1 - correct,
+           .by = c(topic, sentence, word_position)) |>
+    summarize(error_rate = mean(error), .by = session) |>
+    pull(error_rate) |>
+    var()
+}
+
+overdispersion_test <- function(words, sample_label) {
+  null_variances <- map_dbl(seq_len(N_SHUFFLES), \(i) error_rate_variance(words, shuffle = TRUE))
+  tibble(sample = sample_label,
+         sessions = n_distinct(words$session),
+         observed_variance = error_rate_variance(words, shuffle = FALSE),
+         null_mean = mean(null_variances), null_max = max(null_variances),
+         ratio = observed_variance / null_mean,
+         p_shuffle = (1 + sum(null_variances >= observed_variance)) / (N_SHUFFLES + 1),
+         null_variances = list(null_variances))
+}
+
+overdispersion <- bind_rows(
+  overdispersion_test(status_words, "all non-repeat sessions"),
+  overdispersion_test(filter(status_words, status == "kept"), "kept sessions")
+)
+
+overdispersion |>
+  select(-null_variances) |>
+  mutate(across(c(observed_variance, null_mean, null_max), \(x) signif(x, 3)),
+         ratio = round(ratio, 1)) |>
+  knitr::kable(caption = str_c("Variance of per-session error rates, observed vs. ", N_SHUFFLES,
+                               " shuffles of errors within each word. ratio = observed / mean of shuffles."))
+```
+
+### Do some children switch partway through?
+
+For each session, the words in reading order are split once, at the point that best separates a stretch of higher accuracy from a stretch of lower accuracy (two segments, each with its own error rate). The split is kept if it improves BIC over a single error rate for the whole session; it costs two parameters (the second rate and where the split is). Each segment must have at least `r MIN_SEGMENT_WORDS` words. A switch to mashing would show up as a split where accuracy drops toward 0.5 and RTs get faster.
+
+```{r change-points}
+# Vectorized over segments, so all the splits of a session are scored at once.
+bernoulli_log_lik <- function(n_correct, n) {
+  n_wrong <- n - n_correct
+  # 0 * log(0) is 0, for segments with all correct or all wrong
+  if_else(n_correct > 0, n_correct * log(n_correct / n), 0) +
+    if_else(n_wrong > 0, n_wrong * log(n_wrong / n), 0)
+}
+
+# The best single split of one session's correct/incorrect sequence, and
+# whether it beats one error rate by BIC.
+find_change_point <- function(correct) {
+  n <- length(correct)
+  splits <- MIN_SEGMENT_WORDS:(n - MIN_SEGMENT_WORDS)
+  cum_correct <- cumsum(correct)
+  split_log_liks <- bernoulli_log_lik(cum_correct[splits], splits) +
+    bernoulli_log_lik(cum_correct[n] - cum_correct[splits], n - splits)
+  best <- which.max(split_log_liks)
+  k <- splits[best]
+  bic_one <- -2 * bernoulli_log_lik(cum_correct[n], n) + 1 * log(n)
+  bic_split <- -2 * split_log_liks[best] + 3 * log(n)
+  tibble(split_after = k, accuracy_before = mean(correct[1:k]),
+         accuracy_after = mean(correct[(k + 1):n]), bic_improvement = bic_one - bic_split)
+}
+
+change_points <- mashing_words |>
+  summarize(find_change_point(correct), n_words = n(), .by = c(session, status)) |>
+  mutate(has_change = bic_improvement > 0,
+         direction = if_else(accuracy_after < accuracy_before, "drop", "rise"))
+
+# RT of every first selection in range, before and after the split.
+change_point_rt <- mashing_words |>
+  inner_join(change_points |> select(session, split_after), by = "session") |>
+  filter(rt >= MIN_RT, rt <= MAX_RT) |>
+  mutate(segment = if_else(word_order <= split_after, "before", "after")) |>
+  summarize(rt = exp(mean(log(rt))), .by = c(session, segment)) |>
+  pivot_wider(names_from = segment, values_from = rt, names_prefix = "rt_")
+change_points_rt <- change_points |> left_join(change_point_rt, by = "session")
+# RT is missing only where a segment has no first selection in the RT range,
+# which should only happen in the sessions too slow for an RT model.
+missing_rt_sessions <- change_points_rt$session[is.na(change_points_rt$rt_before) |
+                                                   is.na(change_points_rt$rt_after)]
+stopifnot(nrow(change_points_rt) == nrow(mashing_sessions),
+          all(missing_rt_sessions %in% no_rt_model_sessions$session))
+```
+
+BIC charges the split's location as one parameter, but the location was chosen as the best of hundreds, so it isn't obvious how often BIC would favor a split when there is no change. As a negative control, each session's sequence of correct and wrong selections is shuffled, which keeps its accuracy but removes any change, and the split is searched for again, `r N_CONTROL_SHUFFLES` times per session. Every split found in shuffled data is a false flag, so the share of shuffled sessions with a split, times the number of sessions, is how many of the observed splits to expect by chance.
+
+```{r change-point-control}
+N_CONTROL_SHUFFLES <- 20
+set.seed(20261103)
+
+shuffled_change_points <- map(seq_len(N_CONTROL_SHUFFLES), \(i) {
+  mashing_words |>
+    summarize(find_change_point(sample(correct)), .by = c(session, status)) |>
+    mutate(shuffle = i)
+}) |>
+  list_rbind()
+stopifnot(nrow(shuffled_change_points) == N_CONTROL_SHUFFLES * nrow(mashing_sessions))
+
+shuffled_flag_rates <- shuffled_change_points |>
+  summarize(shuffled_flag_rate = mean(bic_improvement > 0), .by = status)
+
+change_points_rt |>
+  summarize(sessions = n(), with_change = sum(has_change),
+            drops = sum(has_change & direction == "drop"), rises = sum(has_change & direction == "rise"),
+            .by = status) |>
+  left_join(shuffled_flag_rates, by = "status") |>
+  mutate(expected_false_flags = round(sessions * shuffled_flag_rate, 1),
+         shuffled_flag_rate = round(shuffled_flag_rate, 3)) |>
+  relocate(expected_false_flags, .after = with_change) |>
+  arrange(status) |>
+  knitr::kable(caption = str_c("Sessions whose accuracy is better described by two segments than one ",
+                               "(by BIC), and how many would be flagged with no real change ",
+                               "(from ", N_CONTROL_SHUFFLES, " shuffles of each session's sequence)."))
+```
+
+The sessions with a split, with accuracy and geometric mean RT (all first selections between `r MIN_RT` and `r MAX_RT` ms) before and after it. The split is given as a word number and as the sentence number in the session (1–`r N_PASSAGE_SENTENCES`):
+
+```{r change-point-table}
+sentence_of_word <- mashing_words |> distinct(session, word_order, trial_index) |>
+  mutate(session_sentence = dense_rank(trial_index), .by = session)
+
+change_points_rt |>
+  filter(has_change) |>
+  left_join(sentence_of_word, by = c("session", "split_after" = "word_order")) |>
+  arrange(status, desc(bic_improvement)) |>
+  transmute(session, status, direction, n_words, split_after, split_sentence = session_sentence,
+            accuracy_before = round(accuracy_before, 2), accuracy_after = round(accuracy_after, 2),
+            rt_before = round(rt_before), rt_after = round(rt_after),
+            bic_improvement = round(bic_improvement, 1)) |>
+  knitr::kable()
+```
+
+Each line is a session with a split: the running count of errors across the session, which gets steeper where errors become more common. The dot marks the split.
+
+```{r change-point-plot, fig.width = 11, fig.height = 4.5}
+changed_sessions <- change_points |> filter(has_change)
+mashing_words |>
+  filter(session %in% changed_sessions$session) |>
+  mutate(cumulative_errors = cumsum(1 - correct), .by = session) |>
+  ggplot(aes(x = word_order, y = cumulative_errors, group = session, color = status)) +
+  geom_line(alpha = 0.6) +
+  geom_point(data = mashing_words |>
+               mutate(cumulative_errors = cumsum(1 - correct), .by = session) |>
+               inner_join(changed_sessions |> select(session, split_after),
+                          by = c("session", "word_order" = "split_after")),
+             size = 2) +
+  facet_wrap(~ status) +
+  scale_color_manual(values = TRAJECTORY_STATUS_COLORS, guide = "none") +
+  labs(x = "Word number in the session", y = "Errors so far",
+       title = "Running error count for sessions with an accuracy change point")
+```
+
 ## Shape of the surprisal effect (GAM)
 
 Following NS-Maze (Boyce & Levy, 2023), which fit GAMs to by-word mean RTs and found that adults' RT rises linearly with surprisal. This is an exploratory look at the same question for the children. The pre-registered comparison of functional forms is the goal C model comparison in `prereg_models.Rmd`.
