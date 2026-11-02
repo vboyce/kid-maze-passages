@@ -4,6 +4,7 @@ output:
   html_document:
     toc: true
     toc_float: true
+knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("analysis", "reports")))
 ---
 
 <!--
@@ -11,11 +12,11 @@ Reports the goal D brms fits made by analysis/fit_prereg_models.R on Engaging
 (names: Rscript analysis/fit_prereg_models.R list-d), from the per-fit
 summaries made by analysis/summarise_prereg_fits.R. Run that first:
   Rscript analysis/summarise_prereg_fits.R d
-  Rscript -e 'rmarkdown::render("analysis/prereg_goal_d.Rmd")'
+  Rscript -e 'rmarkdown::render("analysis/prereg_goal_d.Rmd", output_dir = "analysis/reports")'
 Stops if a summary is missing, or is stale: its fit file in analysis/models/goal_d/
 or data_clean/model_data.csv changed since it was made. Also reads the goal C
 summaries (analysis/models/full_summaries/), to check which goal C model is best.
-Plan, decisions and deviations: analysis/prereg_plan.md (goal D).
+Plan, decisions and deviations: analysis/docs/prereg_plan.md (goal D).
 -->
 
 ```{r setup, include = FALSE}
@@ -109,12 +110,12 @@ stopifnot(map_lgl(halves, \(s) identical(s$provenance$settings, settings)))
 
 # The data and the models
 
-Pre-registered (`analysis/preregistration.md`, goal D):
+Pre-registered (`analysis/preregistration/preregistration.md`, goal D):
 
 1. "We will do age split half and repeat C to determine if the best fitting functional forms differ by age."
 2. "Using the best fitting of the models from C, we will add age as a (continuous) interaction term."
 
-How these are carried out is in `analysis/prereg_plan.md` (goal D; decisions D12 and F6).
+How these are carried out is in `analysis/docs/prereg_plan.md` (goal D; decisions D12 and F6).
 
 The data are the same as for goals B and C (`data_clean/model_data.csv`). The children are split at 10.5 years (126 months; children aged exactly 126 months are in the older half):
 

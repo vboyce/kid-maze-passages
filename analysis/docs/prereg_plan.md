@@ -1,6 +1,6 @@
 # Plan: running the pre-registered analyses (study 1)
 
-Pre-registration: `analysis/preregistration.md` (OSF pzhy8, registered 2026-08-11). This plan maps each pre-registered analysis onto what `analysis/study1_analysis.Rmd` already does. It lists what's missing and the decisions needed before the missing parts can be written. Decisions are numbered **D1, D2, …** and collected at the end.
+Pre-registration: `analysis/preregistration/preregistration.md` (OSF pzhy8, registered 2026-08-11). This plan maps each pre-registered analysis onto what `analysis/study1_analysis.Rmd` already does. It lists what's missing and the decisions needed before the missing parts can be written. Decisions are numbered **D1, D2, …** and collected at the end.
 
 ## Exclusions
 
@@ -23,7 +23,7 @@ Pre-registered: how long the study takes, what fraction of children complete it,
 All four are already in the report: "Ages and how long it took", "How far children got", "Accuracy", and `analysis/feedback_summary.Rmd`. The gaps are small:
 
 - Completion is reported per session. The pre-registration asks about the fraction of *children*, so add a per-child version that counts a child as completing if any of their sessions did.
-- The children's exit-survey answers are listed but not coded (already in `analysis/TODO.md`).
+- The children's exit-survey answers are listed but not coded (already in `analysis/docs/TODO.md`).
 
 No decisions needed.
 
@@ -119,7 +119,7 @@ yes, lognormal is good
 - **D7.** How to pick the "best fitting" model: LOO (expected log predictive density, ELPD), or something else? Note that LOO can't directly compare a model of RT with a model of log RT. That needs a Jacobian adjustment, or comparison on one shared scale.
 tell me more about the options here! ... what did we use for refbank comparison? would that work here? 
 
-- **D8.** Predictability source: GPT-2 small (current) only, or other LMs too (e.g. the child-input models in `lm-research/`)? Anything beyond GPT-2 is presumably exploratory.
+- **D8.** Predictability source: GPT-2 small (current) only, or other LMs too (e.g. the child-input models in `notes/lm-research/`)? Anything beyond GPT-2 is presumably exploratory.
 for now gpt2small
 - **D9.** Spillover: current word only (as pre-registered), or also previous-word predictors? Maze usually has little spillover.
 current word only 
@@ -162,7 +162,7 @@ These follow up on the answers above. The facts behind them come from:
   | 150–10000 ms | 99.72% |
 
   For reference, 0.5% of RTs are under 339 ms and 0.5% are over 5182 ms. The median is 1050 ms.
-- Suggested: 100–5000 ms, to match NS-Maze. The queued double-press RTs (0–5 ms; see the root `TODO.md`) are removed by any of these.
+- Suggested: 100–5000 ms, to match NS-Maze. The queued double-press RTs (0–5 ms; see `notes/TODO.md`) are removed by any of these.
 okay lets do 100-5000, but we are keeping words after mistakes. 
 
 

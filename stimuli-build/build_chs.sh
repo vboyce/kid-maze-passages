@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build a single JavaScript file for CHS from experiment_chs.js.
-# Run from the repo root: bash build_chs.sh [--short]
+# Run from anywhere: bash stimuli-build/build_chs.sh [--short]
 #   --short  Omit the passage stories (consent → practice → debrief → surveys only).
 #            Use this build for quick end-to-end testing on CHS.
 # Output: chs_output/experiment.js — upload this file to CHS as the experiment script.
@@ -16,7 +16,10 @@ for arg in "$@"; do
   esac
 done
 
-REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# esbuild writes source paths relative to the working directory into the
+# bundle's comments, so build from the repo root for reproducible output.
+cd "$REPO_ROOT"
 EXP_DIR="$REPO_ROOT/experiment"
 OUT_DIR="$REPO_ROOT/chs_output"
 OUT_JS="$OUT_DIR/experiment.js"

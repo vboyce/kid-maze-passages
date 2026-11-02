@@ -4,14 +4,15 @@ output:
   html_document:
     toc: true
     toc_float: true
+knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("analysis", "reports")))
 ---
 
 <!--
-Follows the pre-registration (analysis/preregistration.md); the overview table
+Follows the pre-registration (analysis/preregistration/preregistration.md); the overview table
 maps each pre-registered analysis to its section. Reads the de-identified files
 in data_clean/ (written by analysis/import_data.R); only the data-collection
-date range comes from data/participant_key.csv.
-  Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd")'
+date range comes from data/hand-coded/participant_key.csv.
+  Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd", output_dir = "analysis/reports")'
 -->
 
 ```{r setup, include = FALSE}
@@ -48,7 +49,7 @@ passage_words <- maze |> filter(!is_practice)
 
 # Overview: pre-registration and where each part is
 
-This report follows the pre-registration (`analysis/preregistration.md`; OSF [pzhy8](https://osf.io/pzhy8/), registered 2026-08-11). Decisions about how to carry it out, and deviations, are in `analysis/prereg_plan.md`. The Bayesian models (goals B and C) are in a separate report, `analysis/prereg_models.Rmd`.
+This report follows the pre-registration (`analysis/preregistration/preregistration.md`; OSF [pzhy8](https://osf.io/pzhy8/), registered 2026-08-11). Decisions about how to carry it out, and deviations, are in `analysis/docs/prereg_plan.md`. The Bayesian models (goals B and C) are in a separate report, `analysis/prereg_models.Rmd`.
 
 | pre-registered | where | status |
 |---|---|---|
@@ -114,7 +115,7 @@ Relatively even counterbalancing.
 ```{r dates}
 # Session dates are identifying (with age, they give a birthdate), so they're
 # only in data/; only the range is reported here.
-key_path <- here("data", "participant_key.csv")
+key_path <- here("data", "hand-coded", "participant_key.csv")
 if (!file.exists(key_path)) stop("Need ", key_path, " for the data-collection date range.")
 session_dates <- read_csv(key_path, show_col_types = FALSE) |> pull(date_created) |> as_date()
 stopifnot(length(session_dates) == nrow(sessions))
@@ -267,7 +268,7 @@ ggplot(session_speed, aes(x = geometric_mean_rt, y = accuracy, color = age_month
 
 ## A4. Feedback
 
-Parent feedback and children's exit-survey answers are summarized in a separate report, `analysis/feedback_summary.Rmd`. Parents' free-text feedback is hand-coded into categories there. **Missing:** the children's exit-survey answers are listed but not coded (see `analysis/TODO.md`).
+Parent feedback and children's exit-survey answers are summarized in a separate report, `analysis/feedback_summary.Rmd`. Parents' free-text feedback is hand-coded into categories there. **Missing:** the children's exit-survey answers are listed but not coded (see `analysis/docs/TODO.md`).
 
 # Exclusions and analysis sample
 
@@ -409,7 +410,7 @@ Unless noted otherwise, everything below uses the `r length(analysis_sessions)` 
 * incorrect words (words after a mistake in the same sentence are kept)
 * RTs under `r MIN_RT` ms or over `r MAX_RT` ms
 
-**Impossible RTs.** `r sum(passage_words$rt <= 5)` passage selections (`r sum(passage_words$rt == 0)` of them at 0 ms) in `r n_distinct(passage_words$session[passage_words$rt <= 5])` sessions have RTs of 5 ms or less. These look like a second, already-queued keypress (usually the other key) being counted as the answer to the next word, before it could have been read. The RT cutoff drops them from RT analyses, but they still count toward accuracy. See "Some RTs are 0–5 ms" in the root `TODO.md`.
+**Impossible RTs.** `r sum(passage_words$rt <= 5)` passage selections (`r sum(passage_words$rt == 0)` of them at 0 ms) in `r n_distinct(passage_words$session[passage_words$rt <= 5])` sessions have RTs of 5 ms or less. These look like a second, already-queued keypress (usually the other key) being counted as the answer to the next word, before it could have been read. The RT cutoff drops them from RT analyses, but they still count toward accuracy. See "Some RTs are 0–5 ms" in `notes/TODO.md`.
 
 The error analyses keep incorrect words but still drop the first word of each sentence.
 
@@ -759,7 +760,7 @@ item_errors |>
   knitr::kable(caption = "The 20 words with the highest error rates (the word is in bold in its sentence)")
 ```
 
-The distractors for the spelled-out numbers were generated for the digits (see the root `TODO.md`):
+The distractors for the spelled-out numbers were generated for the digits (see `notes/TODO.md`):
 
 ```{r number-words}
 item_errors |>

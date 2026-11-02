@@ -16,15 +16,19 @@ Expt-1 is running on CHS. This repo is frozen as the record of what ran, so noth
 ## Stimulus pipeline (only matters if the stimuli are ever regenerated)
 
 - [ ] **`build_stimuli.py` doesn't write the `topic` field.** It was added to `experiment/src/passages.js` by hand (commit 0fd20fd) and is used by the experiment, so rebuilding `passages.js` drops it.
-- [ ] **`build_stimuli.py --distractors` needs `--practice`.** `stimuli/distractors.csv` contains the practice rows (items 50–52), so without `--practice` it exits with "no matching sentence" (`build_stimuli.py:159-164`). The usage examples omit it (`build_stimuli.py:13-20`, `generate_distractors.py:81`), and name files that don't exist (`dino_draft_2.txt`, `whale_draft_1.txt`).
-- [ ] **`generate_stimuli.py` is superseded.** It skips the review step and would overwrite the curated `stimuli/distractors.csv`. It also ignores `stimuli/params.txt` (`num_to_test` 300 vs 100). Delete it; `generate_distractors.py` + review + `explode_distractors.py --collapse` + `build_stimuli.py` is the real workflow.
+- [ ] **`build_stimuli.py --distractors` needs `--practice`.** `stimuli/generated/distractors.csv` contains the practice rows (items 50–52), so without `--practice` it exits with "no matching sentence" (`build_stimuli.py:159-164`). The usage examples omit it (`build_stimuli.py:13-20`, `generate_distractors.py:81`), and name files that don't exist (`dino_draft_2.txt`, `whale_draft_1.txt`).
+  - 2026-11-02 reorg: the `build_stimuli.py` docstring examples now use the real files and include `--practice`; the `--practice` exit behavior is unchanged.
+- [ ] **`generate_stimuli.py` is superseded.** It skips the review step and would overwrite the curated `stimuli/generated/distractors.csv`. It also ignores `stimuli/source/params.txt` (`num_to_test` 300 vs 100). Delete it; `generate_distractors.py` + review + `explode_distractors.py --collapse` + `build_stimuli.py` is the real workflow.
+  - 2026-11-02 reorg: moved to `deprecated/generate_stimuli.py` (not deleted).
 - [ ] **Stale and orphaned stimulus files:**
-  - `stimuli/distractor_input.csv` still has "about 40 feet ... 9 tons".
-  - `stimuli/distractors.csv` item 4 says "about 3 feet".
-  - `stimuli/practice_distractor_input.csv` and `stimuli/practice_distractors.csv` aren't written by any script, and their distractors don't match what's live in `experiment/src/practice_distractors.js`.
+  - `stimuli/generated/distractor_input.csv` still has "about 40 feet ... 9 tons".
+  - `stimuli/generated/distractors.csv` item 4 says "about 3 feet".
+  - `stimuli/generated/practice_distractor_input.csv` and `stimuli/generated/practice_distractors.csv` aren't written by any script, and their distractors don't match what's live in `experiment/src/practice_distractors.js`.
 - [ ] **The generated-file headers disagree** on which script to re-run (`passages.js:2` vs `practice_distractors.js:1-2` vs `stimuli.js:1`).
-- [ ] **Practice text is duplicated by hand.** `experiment/src/stimuli.js:12-60` copies the practice sentences from `stimuli/practice.txt`, and the level-1 word tips (`stimuli.js:30-31`) name the current distractors ("vary", "help"). They go stale if the distractors are regenerated.
-- [ ] **Absolute paths:** `generate_distractors.py:25` and `stimuli/params.txt:10-11` (to maze-distractor-generator), and `analyze_passage.py:6`.
+  - 2026-11-02 reorg: `build_stimuli.py` now writes "Re-run stimuli-build/build_stimuli.py" in both headers, and `stimuli.js:1` says the same. The generated `passages.js` / `practice_distractors.js` keep their old headers until they're rebuilt.
+- [ ] **Practice text is duplicated by hand.** `experiment/src/stimuli.js:12-60` copies the practice sentences from `stimuli/source/practice.txt`, and the level-1 word tips (`stimuli.js:30-31`) name the current distractors ("vary", "help"). They go stale if the distractors are regenerated.
+- [ ] **Absolute paths:** `generate_distractors.py:25` and `stimuli/source/params.txt:10-11` (to maze-distractor-generator), and `analyze_passage.py:6`.
+  - 2026-11-02 reorg: fixed in `generate_distractors.py` and `analyze_passage.py` (both now find `../maze-distractor-generator` relative to the repo, and exit if it's missing). `stimuli/source/params.txt` still has absolute paths.
 - [ ] **Depends on an unpinned sibling checkout of maze-distractor-generator.** That repo has since changed (on its `docs-update` branch):
   - labels are now strings;
   - unknown params are an error;
@@ -35,7 +39,7 @@ Expt-1 is running on CHS. This repo is frozen as the record of what ran, so noth
 - [ ] **Dead code:** `explode_distractors.py:86-88` (`first_prefix`, `first_word`, "# Actually:") and `:66,78` (`sentence_meta`); explode mode is redundant now that the generator writes the review file.
 - [ ] **`analyze_passage.py:120`** labels output "GPT-2" whatever `--model` is.
 - [ ] **No `requirements.txt`/`.venv` here.** The Python scripts run under the generator's venv; say so, or add one.
-- [ ] **`stimuli/images/` vs `experiment/assets/images/`:** the 29 shared images differ byte-wise (the assets copies have EXIF stripped). Document which is canonical.
+- [ ] **`stimuli/source/images/` vs `experiment/assets/images/`:** the 29 shared images differ byte-wise (the assets copies have EXIF stripped). Document which is canonical.
 
 ## Experiment code
 

@@ -1,4 +1,4 @@
-// CHS production entry point — build with build_chs.sh, not npm start.
+// CHS production entry point — build with stimuli-build/build_chs.sh, not npm start.
 // Differences from experiment.js:
 //   - No SCSS import (CSS compiled separately by build_chs.sh)
 //   - No PreloadPlugin (all images served from GitHub URLs)

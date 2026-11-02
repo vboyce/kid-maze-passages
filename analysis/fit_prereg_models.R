@@ -1,4 +1,4 @@
-# Fits the pre-registered brms models described in analysis/prereg_plan.md and
+# Fits the pre-registered brms models described in analysis/docs/prereg_plan.md and
 # saves each fit to analysis/models/<set>/<name>.rds.
 #
 #   Rscript analysis/fit_prereg_models.R test          # goal B + two goal C models on

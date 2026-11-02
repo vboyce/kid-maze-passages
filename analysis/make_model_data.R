@@ -1,5 +1,5 @@
 # Writes data_clean/model_data.csv: one row per word that the pre-registered
-# RT models use (see analysis/prereg_plan.md), with the word's predictors on
+# RT models use (see analysis/docs/prereg_plan.md), with the word's predictors on
 # both the linear and the log scale.
 #
 # The rows are the RT words of analysis/study1_analysis.Rmd: the analysis

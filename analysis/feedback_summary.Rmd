@@ -3,13 +3,14 @@ title: "Expt-1 feedback summary (parents and children)"
 output:
   html_document:
     toc: true
+knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("analysis", "reports")))
 ---
 
 <!--
 Reads only de-identified files in data_clean/ (written by
 analysis/import_data.R): the hand-coded parent feedback categories, not the
 parent's raw text, and the children's exit-survey answers.
-  Rscript -e 'rmarkdown::render("analysis/feedback_summary.Rmd")'
+  Rscript -e 'rmarkdown::render("analysis/feedback_summary.Rmd", output_dir = "analysis/reports")'
 -->
 
 ```{r setup, include = FALSE}
@@ -48,7 +49,7 @@ There are `r nrow(sessions)` sessions in total. Of these, `r nrow(parent)` have 
 
 # Parent feedback
 
-Parent feedback was hand-coded in `data/demographic_coding.csv`. Only the codes are used here, not the raw text. One piece of feedback can be in several categories.
+Parent feedback was hand-coded in `data/hand-coded/demographic_coding.csv`. Only the codes are used here, not the raw text. One piece of feedback can be in several categories.
 
 ```{r parent-counts}
 parent |>

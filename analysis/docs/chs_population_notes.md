@@ -45,7 +45,7 @@ Recent CHS samples, recruited from the platform's own pool, are much higher-inco
 
 ## What demographics we have
 
-- **Response export** (`data/10-13-2026-all-responses.json`): child-level fields only. These are gender, age, gestational age at birth, languages, conditions, and free-text "additional information". The cleaned versions are in `data_clean/sessions.csv`.
+- **Response export** (`data/raw/10-13-2026-all-responses.json`): child-level fields only. These are gender, age, gestational age at birth, languages, conditions, and free-text "additional information". The cleaned versions are in `data_clean/sessions.csv`.
 - **Demographic snapshots**, downloaded 2026-10-19 with a data dictionary. These are family-level fields from the parent survey, as they stood when the family did our study:
   - number of children, children's rounded ages, number of guardians;
   - race/ethnicity (tick all that apply);
@@ -211,7 +211,7 @@ The last two groups together are "not kept" (33).
 ## Data and method
 
 - **Demographic data:** `Development-of-Reading--Read-about-whales-and-dinosaurs-_all-demographic-snapshots(1).csv` and its `-dict.csv`, downloaded from CHS on 2026-10-19 into `~/Downloads`. They are not in the repo.
-- **Joining:** joined to sessions with `data/participant_key.csv` (`response_uuid`); all 232 responses matched.
+- **Joining:** joined to sessions with `data/hand-coded/participant_key.csv` (`response_uuid`); all 232 responses matched.
 - **Analysis sample:** the sessions in `data_clean/model_data.csv`.
 - **Code:** a one-off R script, not in the repo (it was in the session scratchpad).
 - **Referrer categories:** coded by keyword. Facebook, "fb" and other social media → social media; friend/sister/brother/family/coworker/word of mouth → friend or family; lab, university or study names → another lab or study; Google/internet search/"online" → web search; the CHS name or website → CHS itself; "email"/"outlook email" → unspecified email; "n/a", "created it", "I don't remember" and blank → blank or unclear.

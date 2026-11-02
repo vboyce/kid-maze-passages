@@ -1707,19 +1707,19 @@ border-radius: 0px;
 
 
 <!--
-Follows the pre-registration (analysis/preregistration.md); the overview table
+Follows the pre-registration (analysis/preregistration/preregistration.md); the overview table
 maps each pre-registered analysis to its section. Reads the de-identified files
 in data_clean/ (written by analysis/import_data.R); only the data-collection
-date range comes from data/participant_key.csv.
-  Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd")'
+date range comes from data/hand-coded/participant_key.csv.
+  Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd", output_dir = "analysis/reports")'
 -->
 <div id="overview-pre-registration-and-where-each-part-is" class="section level1">
 <h1>Overview: pre-registration and where each part is</h1>
 <p>This report follows the pre-registration
-(<code>analysis/preregistration.md</code>; OSF <a href="https://osf.io/pzhy8/">pzhy8</a>, registered 2026-08-11).
+(<code>analysis/preregistration/preregistration.md</code>; OSF <a href="https://osf.io/pzhy8/">pzhy8</a>, registered 2026-08-11).
 Decisions about how to carry it out, and deviations, are in
-<code>analysis/prereg_plan.md</code>. The Bayesian models (goals B and
-C) are in a separate report,
+<code>analysis/docs/prereg_plan.md</code>. The Bayesian models (goals B
+and C) are in a separate report,
 <code>analysis/prereg_models.Rmd</code>.</p>
 <table>
 <colgroup>
@@ -2215,7 +2215,7 @@ geometric mean 0.) Children who select quickly with accuracy near 0.5
 a separate report, <code>analysis/feedback_summary.Rmd</code>. Parents’
 free-text feedback is hand-coded into categories there.
 <strong>Missing:</strong> the children’s exit-survey answers are listed
-but not coded (see <code>analysis/TODO.md</code>).</p>
+but not coded (see <code>analysis/docs/TODO.md</code>).</p>
 </div>
 </div>
 <div id="exclusions-and-analysis-sample" class="section level1">
@@ -2406,8 +2406,7 @@ at 0 ms) in 24 sessions have RTs of 5 ms or less. These look like a
 second, already-queued keypress (usually the other key) being counted as
 the answer to the next word, before it could have been read. The RT
 cutoff drops them from RT analyses, but they still count toward
-accuracy. See “Some RTs are 0–5 ms” in the root
-<code>TODO.md</code>.</p>
+accuracy. See “Some RTs are 0–5 ms” in <code>notes/TODO.md</code>.</p>
 <p>The error analyses keep incorrect words but still drop the first word
 of each sentence.</p>
 <p>Note that dropping low-accuracy sessions disproportionately drops
@@ -2937,7 +2936,7 @@ over twenty years.</td>
 </tbody>
 </table>
 <p>The distractors for the spelled-out numbers were generated for the
-digits (see the root <code>TODO.md</code>):</p>
+digits (see <code>notes/TODO.md</code>):</p>
 <table>
 <colgroup>
 <col width="8%" />

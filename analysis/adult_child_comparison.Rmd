@@ -4,6 +4,7 @@ output:
   html_document:
     toc: true
     toc_float: true
+knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("analysis", "reports")))
 ---
 
 <!--
@@ -18,7 +19,7 @@ To rebuild the adult files:
   .venv/bin/python analysis/word_predictors.py --passages data_clean/nsmaze_passages.csv \
       --output data_clean/nsmaze_word_predictors.csv --n-stories 10
 Then:
-  Rscript -e 'rmarkdown::render("analysis/adult_child_comparison.Rmd")'
+  Rscript -e 'rmarkdown::render("analysis/adult_child_comparison.Rmd", output_dir = "analysis/reports")'
 -->
 
 ```{r setup, include = FALSE}

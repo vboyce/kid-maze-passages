@@ -4,6 +4,7 @@ output:
   html_document:
     toc: true
     toc_float: true
+knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("analysis", "reports")))
 ---
 
 <!--
@@ -11,11 +12,11 @@ Reports the brms fits made by analysis/fit_prereg_models.R on Engaging, from
 the per-fit summaries made by analysis/summarise_prereg_fits.R (the fits
 themselves take ~15 min to summarise). Run that first:
   Rscript analysis/summarise_prereg_fits.R
-  Rscript -e 'rmarkdown::render("analysis/prereg_models.Rmd")'
+  Rscript -e 'rmarkdown::render("analysis/prereg_models.Rmd", output_dir = "analysis/reports")'
 Stops if a summary is missing, or is stale: its fit file in analysis/models/full/,
 data_clean/model_data.csv, or the word bins (analysis/prereg_bins.R) changed
 since it was made.
-Plan, decisions and deviations: analysis/prereg_plan.md.
+Plan, decisions and deviations: analysis/docs/prereg_plan.md.
 -->
 
 ```{r setup, include = FALSE}

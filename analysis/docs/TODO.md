@@ -4,7 +4,7 @@ The master todo for kid-maze is in Obsidian: `~/notes/claude/Kid-maze todo.md`. 
 
 ## Start here next session (written 10-30-2026)
 
-1. All pre-registered goal B–D models are fit and reported: `prereg_models.Rmd` (B, C) and `prereg_goal_d.Rmd` (D). Results and convergence are in `analysis/prereg_plan.md`, Progress.
+1. All pre-registered goal B–D models are fit and reported: `prereg_models.Rmd` (B, C) and `prereg_goal_d.Rmd` (D). Results and convergence are in `analysis/docs/prereg_plan.md`, Progress.
 2. **Work from 10-21 to 10-26-2026, committed 10-30-2026** (`5d70abd`; reports last rendered 10-23-2026):
    - "Zipf frequency" relabeled "log10 frequency" in plot and table labels across the reports and `prereg_bins.R`.
    - `prereg_goal_d.Rmd`: the age-interaction coefficient plot is replaced by predicted RT at mean age ± 1 SD, by predictor value. `summarise_prereg_fits.R` now stores the age model's posterior draws for it.
@@ -18,20 +18,20 @@ The master todo for kid-maze is in Obsidian: `~/notes/claude/Kid-maze todo.md`. 
 4. Still open from 10-19-2026: keep or drop the duplicate children's GAM in `adult_child_comparison.Rmd`.
 5. Next work is the unticked items below, e.g. the goal B robustness checks (story order, task-specific population slopes) and the Haller et al. comparison.
 
-Planned analyses for expt-1. The current data (08-14-2026 export) is a first ~10% check; the framework is being set up for the full data. Data-collection caveats that affect analysis (e.g. `cumrt` missing the 150 ms guard, `passage` being presentation order not topic) are in the root `TODO.md`, under "Affects how expt-1 data should be analyzed".
+Planned analyses for expt-1. The current data (08-14-2026 export) is a first ~10% check; the framework is being set up for the full data. Data-collection caveats that affect analysis (e.g. `cumrt` missing the 150 ms guard, `passage` being presentation order not topic) are in `notes/TODO.md`, under "Affects how expt-1 data should be analyzed".
 
 ## Import / data setup
 
-- [x] Hand-code conditions, languages, and parent feedback categories into `data/demographic_coding.csv` (all 97 sessions with free text in the 10-13-2026 export), then run `analysis/import_data.R`.
+- [x] Hand-code conditions, languages, and parent feedback categories into `data/hand-coded/demographic_coding.csv` (all 97 sessions with free text in the 10-13-2026 export), then run `analysis/import_data.R`.
 - [ ] Hand-code the children's exit-survey answers if counts are wanted. `analysis/feedback_summary.Rmd` only lists them.
-- [ ] Fix formatting issues in the rendered `analysis/feedback_summary.html` (flagged 10-15-2026; specifics not yet noted).
+- [ ] Fix formatting issues in the rendered `analysis/reports/feedback_summary.html` (flagged 10-15-2026; specifics not yet noted).
 - [ ] Clean up the "Accuracy and RT across the session" section of `analysis/study1_analysis.Rmd` (flagged 10-19-2026; specifics not yet noted).
 - [x] Check that `no_child_visible` matches the wording actually used in `consent.comment` (pattern broadened after the 10-08-2026 export; 15 of 25 comments match).
 - [ ] Decide how to code the other consent comments (restarts/duplicates, audio problems, children in background). `import_data.R` lists them in a warning on each run.
 - [x] Add a `topic` column to `maze.csv` (dinosaurs / whales), recovered by matching each trial's words against `experiment/src/passages.js`. `passage` is still the presentation position (1 or 2).
 - [x] Rewrite `analysis/basic_analysis.Rmd`. Replaced by `analysis/study1_analysis.Rmd`, which follows the study 1 analysis outline; `basic_analysis.Rmd` (the Quarto template) can be deleted.
 - [x] Delete the old import outputs in `data/` (`08-14-2026_all-responses_*.csv`); the exit-survey one contains birthdates.
-- [ ] Cross-study linking of children/families: deferred. Re-export from CHS with global IDs when needed and join on `response_id` in `data/participant_key.csv`. Then decide: lab master key file vs. keyed hash.
+- [ ] Cross-study linking of children/families: deferred. Re-export from CHS with global IDs when needed and join on `response_id` in `data/hand-coded/participant_key.csv`. Then decide: lab master key file vs. keyed hash.
 
 ## Sanity checks on the distribution of the data
 
@@ -44,9 +44,9 @@ Planned analyses for expt-1. The current data (08-14-2026 export) is a first ~10
 ## Reliability and psychometrics
 
 - [x] Test-retest (split-half) reliability of per-child RT across the two stories.
-- [ ] Compare the goal B child-level reliabilities (`analysis/prereg_models.Rmd`: story-to-story correlations of each child's intercept and length, frequency, and surprisal slopes) with the adult reliabilities in the source paper, Haller et al. (2026), on the InDiCo data (reference in `analysis/prereg_plan.md`). How reliable are these kids on this task, against that adult baseline? Note the differences when comparing: two stories in one session here vs. two sessions there, Maze vs. their methods, and our priors (D11). (Noted 10-19-2026.)
+- [ ] Compare the goal B child-level reliabilities (`analysis/prereg_models.Rmd`: story-to-story correlations of each child's intercept and length, frequency, and surprisal slopes) with the adult reliabilities in the source paper, Haller et al. (2026), on the InDiCo data (reference in `analysis/docs/prereg_plan.md`). How reliable are these kids on this task, against that adult baseline? Note the differences when comparing: two stories in one session here vs. two sessions there, Maze vs. their methods, and our priors (D11). (Noted 10-19-2026.)
   - Haller et al. Table 6 (p. 27), sessions ~1 week apart: SPR intercept 0.78, length 0.74, frequency 0.04, surprisal 0.28; eye-tracking measures intercept 0.72–0.86, length 0.51–0.78, frequency 0.31–0.67, surprisal 0.05–0.39. Ours (10-19-2026 fits): intercept 0.52, length 0.42, frequency 0.54, surprisal 0.60. Our two "occasions" are two stories in one session, so day-level state is shared, which may inflate slope reliability.
-- [ ] Robustness check (not pre-registered) for goal B: refit the two-task model with story order (first vs. second story read) as the two "tasks" in place of story, or with an order term added. B1 shows a large order effect (almost every child is slower on the story read first), and practice that varies by child may be lowering the intercept reliability (0.52, below Haller et al.'s 0.72–0.86). Note it in `analysis/prereg_plan.md` as a deviation/addition when run. (Noted 10-19-2026.)
+- [ ] Robustness check (not pre-registered) for goal B: refit the two-task model with story order (first vs. second story read) as the two "tasks" in place of story, or with an order term added. B1 shows a large order effect (almost every child is slower on the story read first), and practice that varies by child may be lowering the intercept reliability (0.52, below Haller et al.'s 0.72–0.86). Note it in `analysis/docs/prereg_plan.md` as a deviation/addition when run. (Noted 10-19-2026.)
   - Confirmed on `data_clean/model_data.csv` (10-19-2026 code review): 76 children read dinosaurs first, 91 whales first; the second story is ~0.15 log units faster, close to the between-child intercept SD (~0.19). Raw per-child mean log RT correlates 0.52 across stories pooled, but 0.83 (dinosaurs first) and 0.85 (whales first) within order groups. So the intercept reliability is biased down by about 0.3; within order it is in Haller's range.
   - Also check whether order changes the slopes. Raw per-child OLS slope correlations, pooled vs. within the two order groups: length 0.24 vs. 0.18 / 0.37; surprisal 0.41 vs. 0.39 / 0.54.
 
@@ -81,11 +81,11 @@ Decide on exclusion criteria and a set of related robustness tests. Focus on ses
   - Bayesian LMMs (brms) with surprisal, length, frequency, surprisal × length and frequency × length, with maximal by-subject random effects and a word-token random intercept.
   - LM comparison: by-item `lm()` with one vs. two surprisal sources, compared with an F test.
 
-- [ ] Exploratory test of whether the surprisal effect is linear: trial-level `mgcv::bam` on ms and log ms, testing the deviation from linear (not the overall `s(surprisal)` effect), with by-child and by-word random effects and NS-Maze's frequency × length and spillover controls. Plan and reasons in `analysis/prereg_plan.md`, goal C, "Exploratory addition". Goes in the not-pre-registered part of `study1_analysis.Rmd`. (Noted 10-19-2026.)
+- [ ] Exploratory test of whether the surprisal effect is linear: trial-level `mgcv::bam` on ms and log ms, testing the deviation from linear (not the overall `s(surprisal)` effect), with by-child and by-word random effects and NS-Maze's frequency × length and spillover controls. Plan and reasons in `analysis/docs/prereg_plan.md`, goal C, "Exploratory addition". Goes in the not-pre-registered part of `study1_analysis.Rmd`. (Noted 10-19-2026.)
 
 ## Planning the next experiment
 
 - [ ] Power planning.
 - [ ] Age planning for the materials.
-- [ ] Use children's and parents' feedback (`data/feedback.csv`) to plan the length and topics of future materials.
-- [ ] Fold the user's notes in `Lessons learned from Expt.txt` (repo root, untracked: UI issues like on-screen key labels taken for buttons and caps lock; random guessers; recording video during assent; a help button) into the root `TODO.md`'s expt-2 list.
+- [ ] Use children's and parents' feedback (`data/generated/feedback.csv`) to plan the length and topics of future materials.
+- [ ] Fold the user's notes in `notes/Lessons learned from Expt.txt` (untracked: UI issues like on-screen key labels taken for buttons and caps lock; random guessers; recording video during assent; a help button) into `notes/TODO.md`'s expt-2 list.

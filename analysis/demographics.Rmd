@@ -4,21 +4,22 @@ output:
   html_document:
     toc: true
     toc_float: true
+knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("analysis", "reports")))
 ---
 
 <!--
 Demographics of the study 1 (expt-1) families and children, how they compare
 with the families we kept, with US and Cambridge children, and with other
-published child samples. Background and sources: analysis/chs_population_notes.md.
+published child samples. Background and sources: analysis/docs/chs_population_notes.md.
 
 Reads:
-  data/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
+  data/raw/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
       snapshot per response (identifiable; gitignored), and its -dict.csv
-  data/participant_key.csv                   response uuid -> session/child/family
+  data/hand-coded/participant_key.csv       response uuid -> session/child/family
   data_clean/sessions.csv, data_clean/model_data.csv
   analysis/demographic_benchmarks.csv        census benchmarks, with sources
 Only aggregates are reported; free-text answers are never printed.
-  Rscript -e 'rmarkdown::render("analysis/demographics.Rmd")'
+  Rscript -e 'rmarkdown::render("analysis/demographics.Rmd", output_dir = "analysis/reports")'
 -->
 
 ```{r setup, include = FALSE}
@@ -34,10 +35,10 @@ POPULATION_SHAPES <- c("our US families" = 16, "US" = 17, "Cambridge" = 15, "Mid
 FISHER_SIMULATIONS <- 1e5
 set.seed(2026)
 
-snapshots <- read_csv(here("data", "10-19-2026-demographic-snapshots.csv"),
+snapshots <- read_csv(here("data", "raw", "10-19-2026-demographic-snapshots.csv"),
                       col_types = cols(.default = "c"))
-dictionary <- read_csv(here("data", "10-19-2026-demographic-snapshots-dict.csv"), show_col_types = FALSE)
-key <- read_csv(here("data", "participant_key.csv"), show_col_types = FALSE)
+dictionary <- read_csv(here("data", "raw", "10-19-2026-demographic-snapshots-dict.csv"), show_col_types = FALSE)
+key <- read_csv(here("data", "hand-coded", "participant_key.csv"), show_col_types = FALSE)
 sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
 kept_sessions <- unique(read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)$session)
 benchmarks <- read_csv(here("analysis", "demographic_benchmarks.csv"), show_col_types = FALSE)
@@ -395,7 +396,7 @@ Median family income for families with children under 18 (ACS 2020–24): US \$9
 
 # Compared with other published child samples
 
-From papers a research agent opened in full text (two figures spot-checked by hand); see `analysis/chs_population_notes.md` for the full table, the sources, and caveats. Race percentages are of children or families, as each paper reports them, and several papers (like ours) allow more than one race.
+From papers a research agent opened in full text (two figures spot-checked by hand); see `analysis/docs/chs_population_notes.md` for the full table, the sources, and caveats. Race percentages are of children or families, as each paper reports them, and several papers (like ours) allow more than one race.
 
 | sample | route | ages | race/ethnicity | parent education | income |
 |---|---|---|---|---|---|

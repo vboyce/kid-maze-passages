@@ -9,8 +9,8 @@ distractors.csv format, reconstructing each sentence's full distractor string.
 Any rows still marked rejected are an error (collapse only when curation is done).
 
 Usage:
-    python explode_distractors.py stimuli/distractors.csv stimuli/distractors_review.csv
-    python explode_distractors.py --collapse stimuli/distractors_review.csv stimuli/distractors.csv
+    python stimuli-build/explode_distractors.py stimuli/generated/distractors.csv stimuli/hand-coded/distractors_review.csv
+    python stimuli-build/explode_distractors.py --collapse stimuli/hand-coded/distractors_review.csv stimuli/generated/distractors.csv
 """
 
 import argparse

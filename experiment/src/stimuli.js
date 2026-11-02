@@ -1,4 +1,4 @@
-// passages and practice_distractors are auto-generated — run generate_stimuli.py to update.
+// passages and practice_distractors are auto-generated — run stimuli-build/build_stimuli.py to update.
 import { passages } from "./passages.js";
 export { passages };
 import { PRACTICE_DISTRACTORS } from "./practice_distractors.js";

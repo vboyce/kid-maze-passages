@@ -3,7 +3,8 @@ Compute per-word length, frequency, and surprisal for a passage,
 then report summary statistics and correlations.
 
 Run with the maze-distractor-generator venv:
-  /home/vboyce/Research/maze-distractor-generator/.venv/bin/python analyze_passage.py <passage.txt>
+  ../maze-distractor-generator/.venv/bin/python stimuli-build/analyze_passage.py <passage.txt>
+(from the repo root; expects maze-distractor-generator checked out next to this repo)
 """
 import sys
 import re
@@ -12,7 +13,10 @@ import argparse
 from pathlib import Path
 
 # Make the maze-distractor-generator backends importable
-sys.path.insert(0, str(Path(__file__).parent.parent / "maze-distractor-generator"))
+GENERATOR_DIR = Path(__file__).resolve().parent.parent.parent / "maze-distractor-generator"
+if not GENERATOR_DIR.is_dir():
+    sys.exit(f"Error: maze-distractor-generator not found at {GENERATOR_DIR}")
+sys.path.insert(0, str(GENERATOR_DIR))
 
 from wordfreq import zipf_frequency
 from backends import load_surprisal_model

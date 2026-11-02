@@ -376,15 +376,15 @@ problems</a></li>
 Reads only de-identified files in data_clean/ (written by
 analysis/import_data.R): the hand-coded parent feedback categories, not the
 parent's raw text, and the children's exit-survey answers.
-  Rscript -e 'rmarkdown::render("analysis/feedback_summary.Rmd")'
+  Rscript -e 'rmarkdown::render("analysis/feedback_summary.Rmd", output_dir = "analysis/reports")'
 -->
 <p>There are 232 sessions in total. Of these, 76 have parent feedback
 and 194 have at least one exit-survey answer from the child.</p>
 <div id="parent-feedback" class="section level1">
 <h1>Parent feedback</h1>
 <p>Parent feedback was hand-coded in
-<code>data/demographic_coding.csv</code>. Only the codes are used here,
-not the raw text. One piece of feedback can be in several
+<code>data/hand-coded/demographic_coding.csv</code>. Only the codes are
+used here, not the raw text. One piece of feedback can be in several
 categories.</p>
 <table>
 <caption>Out of 76 sessions with parent feedback</caption>

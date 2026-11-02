@@ -1486,16 +1486,16 @@ CHS population</h1>
 <!--
 Demographics of the study 1 (expt-1) families and children, how they compare
 with the families we kept, with US and Cambridge children, and with other
-published child samples. Background and sources: analysis/chs_population_notes.md.
+published child samples. Background and sources: analysis/docs/chs_population_notes.md.
 
 Reads:
-  data/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
+  data/raw/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
       snapshot per response (identifiable; gitignored), and its -dict.csv
-  data/participant_key.csv                   response uuid -> session/child/family
+  data/hand-coded/participant_key.csv       response uuid -> session/child/family
   data_clean/sessions.csv, data_clean/model_data.csv
   analysis/demographic_benchmarks.csv        census benchmarks, with sources
 Only aggregates are reported; free-text answers are never printed.
-  Rscript -e 'rmarkdown::render("analysis/demographics.Rmd")'
+  Rscript -e 'rmarkdown::render("analysis/demographics.Rmd", output_dir = "analysis/reports")'
 -->
 <div id="the-data" class="section level1">
 <h1>The data</h1>
@@ -2540,10 +2540,11 @@ $184,940. Ours: the $100,000 band.</p>
 <div id="compared-with-other-published-child-samples" class="section level1">
 <h1>Compared with other published child samples</h1>
 <p>From papers a research agent opened in full text (two figures
-spot-checked by hand); see <code>analysis/chs_population_notes.md</code>
-for the full table, the sources, and caveats. Race percentages are of
-children or families, as each paper reports them, and several papers
-(like ours) allow more than one race.</p>
+spot-checked by hand); see
+<code>analysis/docs/chs_population_notes.md</code> for the full table,
+the sources, and caveats. Race percentages are of children or families,
+as each paper reports them, and several papers (like ours) allow more
+than one race.</p>
 <table style="width:100%;">
 <colgroup>
 <col width="16%" />

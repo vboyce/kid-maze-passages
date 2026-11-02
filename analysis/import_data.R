@@ -4,15 +4,15 @@
 # To import a new export, change EXPORT_FILE below.
 #
 # Files in data/ (gitignored -- identifiable, never share):
-#   EXPORT_FILE                -- the CHS export (input)
-#   participant_key.csv        -- our session/child/family IDs <-> CHS IDs.
+#   raw/EXPORT_FILE            -- the CHS export (input)
+#   hand-coded/participant_key.csv -- our session/child/family IDs <-> CHS IDs.
 #       Persistent: each run keeps existing IDs and only adds new sessions, so
 #       IDs don't change when the export is re-downloaded. Keeps CHS's
 #       response_id/uuid so a later export with global IDs can be joined on.
-#   demographic_coding.csv     -- hand-coded conditions/languages and parent
+#   hand-coded/demographic_coding.csv -- hand-coded conditions/languages and parent
 #       feedback categories (input, maintained by hand; see "Hand-coded
 #       demographics and feedback" below)
-#   feedback.csv               -- children's exit survey + parent feedback and
+#   generated/feedback.csv     -- children's exit survey + parent feedback and
 #       its hand-coded categories, per session, without study data (output)
 # Files in data_clean/ (de-identified, safe to share):
 #   sessions.csv, maze.csv, exit_survey.csv,
@@ -41,11 +41,11 @@ library(here)
 
 EXPORT_FILE <- "10-13-2026-all-responses.json"
 
-raw_path <- here("data", EXPORT_FILE)
-key_path <- here("data", "participant_key.csv")
-coding_path <- here("data", "demographic_coding.csv")
-coding_todo_path <- here("data", "demographic_coding_TODO.csv")
-feedback_path <- here("data", "feedback.csv")
+raw_path <- here("data", "raw", EXPORT_FILE)
+key_path <- here("data", "hand-coded", "participant_key.csv")
+coding_path <- here("data", "hand-coded", "demographic_coding.csv")
+coding_todo_path <- here("data", "hand-coded", "demographic_coding_TODO.csv")
+feedback_path <- here("data", "generated", "feedback.csv")
 clean_dir <- here("data_clean")
 passages_js_path <- here("experiment", "src", "passages.js")
 
