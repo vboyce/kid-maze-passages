@@ -22,10 +22,25 @@ Natural Stories texts from analysis/import_nsmaze.R. Writes one row per word
                   than the whole story. The expt-1 stories fit in one window.
   n_tokens        how many GPT-2 tokens the word is split into
 
+With --full-context (expt-1 only: exactly two stories), writes
+data_clean/word_predictors_full_context.csv instead: GPT-2 surprisal for each
+word in each reading order, with everything the child had read in the
+session as context. One row per word and order (topic, sentence,
+word_position, read_after), with:
+  read_after      the story read before this one, or empty if this story was
+                  read first
+  surprisal       as above; when the story was read second, the context is
+                  the other story followed by this story so far. The two
+                  stories are joined with a space, as continuous text: there
+                  is no title or heading between them in the experiment.
+  n_tokens        as above
+Rows with read_after empty have the same surprisal as word_predictors.csv.
+
 Run from the project root:
   .venv/bin/python analysis/word_predictors.py
   .venv/bin/python analysis/word_predictors.py --passages data_clean/nsmaze_passages.csv \
       --output data_clean/nsmaze_word_predictors.csv --n-stories 10
+  .venv/bin/python analysis/word_predictors.py --full-context
 """
 
 import argparse
@@ -41,6 +56,7 @@ from wordfreq import zipf_frequency
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PASSAGES_PATH = PROJECT_ROOT / "data_clean" / "passages.csv"
 OUTPUT_PATH = PROJECT_ROOT / "data_clean" / "word_predictors.csv"
+FULL_CONTEXT_OUTPUT_PATH = PROJECT_ROOT / "data_clean" / "word_predictors_full_context.csv"
 MODEL_NAME = "gpt2"
 PUNCTUATION = ".,;:!?\"'()"
 # For stories longer than GPT-2's context: windows of CONTEXT_WINDOW tokens,
@@ -124,17 +140,58 @@ def story_surprisals(words, tokenizer, model):
     return results
 
 
+def full_context_rows(stories, tokenizer, model):
+    """Rows for word_predictors_full_context.csv: each story's surprisals when
+    read first (story alone) and when read second (after the other story)."""
+    assert len(stories) == 2, f"--full-context needs exactly two stories, got {sorted(stories)}"
+    rows = []
+    for topic, entries in stories.items():
+        (other_topic,) = [t for t in stories if t != topic]
+        words = [w for _, _, w in entries]
+        other_words = [w for _, _, w in stories[other_topic]]
+        alone = story_surprisals(words, tokenizer, model)
+        after_other = story_surprisals(other_words + words, tokenizer, model)[len(other_words):]
+        for read_after, surprisals in [("", alone), (other_topic, after_other)]:
+            for (sentence, word_position, word), (surprisal, n_tokens) in zip(entries, surprisals):
+                rows.append({
+                    "topic": topic,
+                    "sentence": sentence,
+                    "word_position": word_position,
+                    "word": word,
+                    "read_after": read_after,
+                    "surprisal": round(surprisal, 4),
+                    "n_tokens": n_tokens,
+                })
+    return rows
+
+
+def write_rows(rows, path):
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"Wrote {len(rows)} rows to {path}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--passages", type=Path, default=PASSAGES_PATH)
-    parser.add_argument("--output", type=Path, default=OUTPUT_PATH)
+    parser.add_argument("--output", type=Path, default=None,
+                        help=f"default {OUTPUT_PATH}, or {FULL_CONTEXT_OUTPUT_PATH} with --full-context")
     parser.add_argument("--n-stories", type=int, default=2)
+    parser.add_argument("--full-context", action="store_true",
+                        help="surprisal with the whole session so far as context (see above)")
     args = parser.parse_args()
 
     stories = read_stories(args.passages, args.n_stories)
     tokenizer = GPT2TokenizerFast.from_pretrained(MODEL_NAME)
     model = GPT2LMHeadModel.from_pretrained(MODEL_NAME)
     model.eval()
+
+    if args.full_context:
+        write_rows(full_context_rows(stories, tokenizer, model),
+                   args.output or FULL_CONTEXT_OUTPUT_PATH)
+        return
 
     out_rows = []
     unknown_frequency = []
@@ -158,12 +215,7 @@ def main():
                 "n_tokens": n_tokens,
             })
 
-    with open(args.output, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(out_rows[0]))
-        writer.writeheader()
-        writer.writerows(out_rows)
-
-    print(f"Wrote {len(out_rows)} words to {args.output}")
+    write_rows(out_rows, args.output or OUTPUT_PATH)
     if unknown_frequency:
         print(f"{len(unknown_frequency)} word(s) unknown to wordfreq (frequency left empty):")
         print("\n".join("  " + w for w in unknown_frequency))
