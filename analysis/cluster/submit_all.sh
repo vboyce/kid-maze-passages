@@ -3,7 +3,7 @@
 # root on the cluster:
 #   bash analysis/cluster/submit_all.sh        # goal B + the 24 goal C models (25 jobs)
 #   bash analysis/cluster/submit_all.sh d      # goal D: 16 goal C models x 2 age halves,
-#                                              # plus the age-interaction model (33 jobs)
+#                                              # plus the two age-interaction models (34 jobs)
 #
 # Copying to and from Engaging, from the repo root on the local machine:
 #   rsync -avR analysis/fit_prereg_models.R analysis/cluster/ data_clean/model_data.csv \
@@ -16,7 +16,7 @@ source analysis/cluster/env.sh
 mkdir -p analysis/cluster/logs
 case "${1:-}" in
   "") list_command=list; expected_models=25 ;;
-  d) list_command=list-d; expected_models=33 ;;
+  d) list_command=list-d; expected_models=34 ;;
   *) echo "Usage: bash analysis/cluster/submit_all.sh [d]" >&2; exit 1 ;;
 esac
 model_names=$(Rscript analysis/fit_prereg_models.R "$list_command")

@@ -13,8 +13,9 @@
 # for loo_compare() across the 24 models: the 16 pre-registered ones, plus 8
 # exploratory ones with RT scale "linear_lognormal" (see goal_c_specs). Goal D
 # refits the 16 pre-registered goal C models within each age half (also with
-# LOO), and fits the best goal C model with a continuous age interaction; its
-# fits go to analysis/models/goal_d/.
+# LOO), and fits the best goal C model with a continuous age interaction, plus
+# an exploratory linear-lognormal version of it; its fits go to
+# analysis/models/goal_d/.
 #
 # Reads data_clean/model_data.csv (written by analysis/make_model_data.R).
 # brms refits a saved model only if its data, formula, or priors changed
@@ -132,6 +133,16 @@ goal_c_formula <- function(rt_scale, predictability, frequency, length) {
   }
 }
 
+# Inits for a linear-lognormal model: the eta intercept at 1000 ms and its other
+# coefficients at 0, however many the formula has.
+linear_lognormal_init <- function(formula, data) {
+  eta_columns <- colnames(make_standata(formula, data = data, family = lognormal())$X_eta)
+  if (eta_columns[1] != "Intercept") {
+    stop("Expected the first eta coefficient to be the intercept, got: ", str_flatten_comma(eta_columns))
+  }
+  \() list(b_eta = c(1000, rep(0, length(eta_columns) - 1)))
+}
+
 fit_model <- function(name, formula, rt_scale, data, set) {
   dir.create(here("analysis", "models", set), recursive = TRUE, showWarnings = FALSE)
   start <- Sys.time()
@@ -143,9 +154,9 @@ fit_model <- function(name, formula, rt_scale, data, set) {
                    linear_lognormal = LINEAR_LOGNORMAL_PRIORS),
     # Linear-lognormal: eta must be positive for every word, since the likelihood
     # takes log(eta). brms's random inits (coefficients in -2 to 2) usually
-    # aren't, so start the intercept at 1000 ms and the 3 slopes at 0. The other
-    # parameters keep random inits.
-    init = if (rt_scale == "linear_lognormal") \() list(b_eta = c(1000, 0, 0, 0)) else NULL,
+    # aren't, so start the intercept at 1000 ms and every other eta coefficient
+    # at 0. The other parameters keep random inits.
+    init = if (rt_scale == "linear_lognormal") linear_lognormal_init(formula, data) else NULL,
     chains = CHAINS, cores = CHAINS, iter = ITER, warmup = WARMUP,
     threads = threading(THREADS_PER_CHAIN), seed = TEST_SEED,
     file = here("analysis", "models", set, name), file_refit = "on_change"
@@ -216,15 +227,29 @@ stopifnot(
             list(rt_scale = "log", predictability = "surprisal", frequency = "zipf_frequency",
                  length = "length"))
 )
+# Exploratory, not pre-registered (Kuan-Jung's suggestion, Lo & Andrews 2015):
+# the same age model with RT scale "linear_lognormal", so the age x predictor
+# interactions are in ms of median RT rather than in log RT.
+GOAL_D_AGE_LINEAR_LOGNORMAL_NAME <- "d_age_interaction_linear_lognormal"
+goal_d_age_linear_lognormal_formula <- bf(
+  rt ~ log(eta),
+  eta ~ 1 + (surprisal_z + zipf_frequency_z + length_z) * age_c +
+    (1 + surprisal_z + zipf_frequency_z + length_z | child),
+  nl = TRUE
+)
 
 full_model_names <- c(GOAL_B_NAME, goal_c_specs$name)
-goal_d_model_names <- c(goal_d_half_specs$name, GOAL_D_AGE_NAME)
+goal_d_model_names <- c(goal_d_half_specs$name, GOAL_D_AGE_NAME, GOAL_D_AGE_LINEAR_LOGNORMAL_NAME)
 
-# One goal D model: a goal C model on one age half (with LOO), or the age
-# interaction model on all the data.
+# One goal D model: a goal C model on one age half (with LOO), or one of the
+# age interaction models on all the data.
 fit_goal_d <- function(name, data, set) {
   if (name == GOAL_D_AGE_NAME) {
     return(fit_model(name, goal_d_age_formula, rt_scale = "log", data = data, set = set))
+  }
+  if (name == GOAL_D_AGE_LINEAR_LOGNORMAL_NAME) {
+    return(fit_model(name, goal_d_age_linear_lognormal_formula, rt_scale = "linear_lognormal",
+                     data = data, set = set))
   }
   spec <- goal_d_half_specs |> filter(name == !!name)
   stopifnot(nrow(spec) == 1)
