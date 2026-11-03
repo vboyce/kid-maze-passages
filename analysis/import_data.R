@@ -18,12 +18,14 @@
 #   sessions.csv, maze.csv, exit_survey.csv,
 #   parent_feedback.csv (hand-coded categories only, no raw parent text),
 #   passages.csv (the two stories, one row per word, from
-#   experiment/src/passages.js)
+#   experiment/src/passages.js),
+#   collection_date_range.csv (first and last session date, one row)
 #
 # Identifiable information in the raw export, and what happens to it:
 #   - child birthdate (CHS exit survey `birthDate`)       -> dropped
 #   - session timestamp (response `date_created`)         -> dropped (with age,
-#       it gives the birthdate); used only to order sessions
+#       it gives the birthdate); used only to order sessions and for the
+#       data-collection date range
 #   - CHS IDs (response id/uuid, child & family hashed_id) -> replaced by
 #       session / child / family IDs via participant_key.csv
 #   - parent free-text feedback (`parent_feedback`), child `condition_list`,
@@ -452,6 +454,14 @@ feedback <- parent_feedback_coded |>
   filter(parent_feedback != "" | if_any(all_of(unname(EXIT_QUESTIONS)), ~ !is.na(.x) & .x != "")) |>
   arrange(session)
 
+# Session dates are identifying (with age, they give a birthdate), so only the
+# range goes to data_clean/, for reports to cite.
+session_dates <- as_date(ymd_hms(participant_key$date_created))
+stopifnot(!anyNA(session_dates))
+collection_date_range <- tibble(first_session_date = min(session_dates),
+                                last_session_date = max(session_dates),
+                                sessions = length(session_dates))
+
 # ---- Write ------------------------------------------------------------------
 
 dir.create(clean_dir, showWarnings = FALSE)
@@ -462,6 +472,7 @@ write_csv(maze, file.path(clean_dir, "maze.csv"))
 write_csv(passages, file.path(clean_dir, "passages.csv"))
 write_csv(exit_survey, file.path(clean_dir, "exit_survey.csv"), na = "")
 write_csv(parent_feedback_clean, file.path(clean_dir, "parent_feedback.csv"), na = "")
+write_csv(collection_date_range, file.path(clean_dir, "collection_date_range.csv"))
 
 message("Wrote ", nrow(sessions_clean), " sessions (", n_distinct(sessions_clean$child),
         " children), ", nrow(maze), " maze words, ", nrow(exit_survey), " exit surveys, ",

@@ -10,8 +10,7 @@ knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("an
 <!--
 Follows the pre-registration (analysis/preregistration/preregistration.md); the overview table
 maps each pre-registered analysis to its section. Reads the de-identified files
-in data_clean/ (written by analysis/import_data.R); only the data-collection
-date range comes from data/identifiable/hand-coded/participant_key.csv.
+in data_clean/ (written by analysis/import_data.R).
   Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd", output_dir = "analysis/reports")'
 -->
 
@@ -113,15 +112,15 @@ Relatively even counterbalancing.
 ## Data collected
 
 ```{r dates}
-# Session dates are identifying (with age, they give a birthdate), so they're
-# only in data/; only the range is reported here.
-key_path <- here("data", "identifiable", "hand-coded", "participant_key.csv")
-if (!file.exists(key_path)) stop("Need ", key_path, " for the data-collection date range.")
-session_dates <- read_csv(key_path, show_col_types = FALSE) |> pull(date_created) |> as_date()
-stopifnot(length(session_dates) == nrow(sessions))
+# Session dates are identifying (with age, they give a birthdate), so
+# import_data.R writes only their range to data_clean/.
+collection_date_range <- read_csv(here("data_clean", "collection_date_range.csv"),
+                                  show_col_types = FALSE)
+stopifnot(nrow(collection_date_range) == 1,
+          collection_date_range$sessions == nrow(sessions))
 ```
 
-`r nrow(sessions)` sessions from `r n_distinct(sessions$child)` children (`r n_distinct(sessions$family)` families), collected `r min(session_dates)` to `r max(session_dates)`.
+`r nrow(sessions)` sessions from `r n_distinct(sessions$child)` children (`r n_distinct(sessions$family)` families), collected `r collection_date_range$first_session_date` to `r collection_date_range$last_session_date`.
 
 ## Ages
 
