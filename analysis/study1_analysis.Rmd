@@ -1191,12 +1191,15 @@ missing_rt_sessions <- change_points_rt$session[is.na(change_points_rt$rt_before
                                                    is.na(change_points_rt$rt_after)]
 stopifnot(nrow(change_points_rt) == nrow(mashing_sessions),
           all(missing_rt_sessions %in% no_rt_model_sessions$session))
+
+# Defined here, not in the control chunk, because the text before that chunk
+# cites it.
+N_CONTROL_SHUFFLES <- 20
 ```
 
 BIC charges the split's location as one parameter, but the location was chosen as the best of hundreds, so it isn't obvious how often BIC would favor a split when there is no change. As a negative control, each session's sequence of correct and wrong selections is shuffled, which keeps its accuracy but removes any change, and the split is searched for again, `r N_CONTROL_SHUFFLES` times per session. Every split found in shuffled data is a false flag, so the share of shuffled sessions with a split, times the number of sessions, is how many of the observed splits to expect by chance.
 
 ```{r change-point-control}
-N_CONTROL_SHUFFLES <- 20
 set.seed(20261103)
 
 shuffled_change_points <- map(seq_len(N_CONTROL_SHUFFLES), \(i) {
@@ -1259,6 +1262,100 @@ mashing_words |>
   scale_color_manual(values = TRAJECTORY_STATUS_COLORS, guide = "none") +
   labs(x = "Word number in the session", y = "Errors so far",
        title = "Running error count for sessions with an accuracy change point")
+```
+
+### Do predictor slopes differ by accuracy?
+
+Do children who make more errors read differently, e.g. adapting how much they slow for hard words (see Yi Ting's draft, psyarxiv p3z69_v2)? This is a quick version, without a mixed model. For each session it takes the per-session model from the error-RT analysis above (log RT on surprisal, length and frequency, fit to correct selections in the RT range), and compares the slopes across accuracy buckets. Slopes are in log RT per bit, per character and per Zipf unit; ×100 is roughly % change in RT.
+
+Two cautions. The low-accuracy buckets are mostly excluded from the analysis sample, and their correct words are a selected subset. And a child who is mashing for part of the session still gets about half of those words right by chance, at RTs unrelated to the word, which pulls every slope toward 0. So flatter slopes at low accuracy may just mean mashing, not a different reading strategy.
+
+```{r slopes-by-accuracy}
+ACCURACY_BUCKETS <- c("0.8 and over", "0.6 to 0.8", "under 0.6")
+
+per_session_slopes <- mashing_words |>
+  filter(!session %in% no_rt_model_sessions$session,
+         correct == 1, rt >= MIN_RT, rt <= MAX_RT) |>
+  nest(.by = session) |>
+  mutate(coefs = map(data, \(words) broom::tidy(lm(log(rt) ~ surprisal + length + zipf_frequency,
+                                                    data = words)))) |>
+  select(session, coefs) |>
+  unnest(coefs) |>
+  filter(term != "(Intercept)") |>
+  left_join(session_accuracy |> select(session, accuracy), by = "session") |>
+  left_join(trajectory_status, by = "session") |>
+  mutate(bucket = factor(case_when(accuracy >= 0.8 ~ ACCURACY_BUCKETS[1],
+                                   accuracy >= 0.6 ~ ACCURACY_BUCKETS[2],
+                                   TRUE ~ ACCURACY_BUCKETS[3]), levels = ACCURACY_BUCKETS),
+         term = factor(term, levels = c("surprisal", "length", "zipf_frequency"),
+                       labels = c("surprisal (per bit)", "length (per character)",
+                                  "frequency (per Zipf unit)")))
+stopifnot(!anyNA(select(per_session_slopes, estimate, accuracy, status)),
+          n_distinct(per_session_slopes$session) ==
+            nrow(mashing_sessions) - nrow(no_rt_model_sessions))
+
+per_session_slopes |>
+  summarize(sessions = n(), median_slope = median(estimate),
+            lower_quartile = quantile(estimate, 0.25), upper_quartile = quantile(estimate, 0.75),
+            .by = c(term, bucket)) |>
+  arrange(term, bucket) |>
+  mutate(across(where(is.double), \(x) round(x, 4))) |>
+  knitr::kable(caption = "Per-session slopes (log RT) by accuracy bucket")
+
+ggplot(per_session_slopes, aes(x = bucket, y = estimate)) +
+  geom_hline(yintercept = 0, color = "grey40") +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_jitter(aes(color = status), width = 0.15, alpha = 0.6, size = 1.5) +
+  facet_wrap(~ term, scales = "free_y") +
+  scale_color_manual(values = TRAJECTORY_STATUS_COLORS) +
+  labs(x = "Session accuracy", y = "Slope (log RT per unit)", color = NULL,
+       title = "Per-session predictor slopes by accuracy") +
+  theme(legend.position = "top")
+```
+
+Session counts by bucket and status:
+
+```{r slopes-by-accuracy-counts}
+per_session_slopes |>
+  distinct(session, bucket, status) |>
+  count(bucket, status) |>
+  pivot_wider(names_from = status, values_from = n, values_fill = 0) |>
+  knitr::kable()
+```
+
+The same slopes with the possible mashing removed: for each session with an accuracy change point (above), only the words in its higher-accuracy segment are kept. Buckets are still by the accuracy of the whole session. If the flatter slopes at low accuracy came only from mashing, they should move toward the high-accuracy slopes here.
+
+```{r slopes-by-accuracy-no-mashing}
+# For sessions with a change point, the word numbers of the higher-accuracy segment.
+kept_segment_words <- mashing_words |>
+  left_join(change_points |> select(session, has_change, split_after, direction), by = "session") |>
+  filter(!has_change |
+           (direction == "drop" & word_order <= split_after) |
+           (direction == "rise" & word_order > split_after))
+
+slopes_without_mashing <- kept_segment_words |>
+  filter(!session %in% no_rt_model_sessions$session,
+         correct == 1, rt >= MIN_RT, rt <= MAX_RT) |>
+  nest(.by = session) |>
+  mutate(coefs = map(data, \(words) broom::tidy(lm(log(rt) ~ surprisal + length + zipf_frequency,
+                                                    data = words)))) |>
+  select(session, coefs) |>
+  unnest(coefs) |>
+  filter(term != "(Intercept)")
+stopifnot(setequal(slopes_without_mashing$session, per_session_slopes$session))
+
+per_session_slopes |>
+  select(session, term, bucket, all_words = estimate) |>
+  mutate(term_name = c("surprisal", "length", "zipf_frequency")[as.integer(term)]) |>
+  left_join(slopes_without_mashing |> select(session, term_name = term, higher_accuracy_segment = estimate),
+            by = c("session", "term_name")) |>
+  summarize(sessions = n(),
+            median_all_words = median(all_words),
+            median_higher_accuracy_segment = median(higher_accuracy_segment),
+            .by = c(term, bucket)) |>
+  arrange(term, bucket) |>
+  mutate(across(where(is.double), \(x) round(x, 4))) |>
+  knitr::kable(caption = "Median per-session slopes (log RT), all words vs. the higher-accuracy segment only")
 ```
 
 ## Shape of the surprisal effect (GAM)
