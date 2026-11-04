@@ -7,6 +7,6 @@ threshold_loc: "wordfreq_distractor"
 threshold_name: "get_thresholds"
 model: "EleutherAI/pythia-160m"
 backend: "transformers"
-exclude_words: "/home/vboyce/Research/maze-distractor-generator/exclude.txt"
-include_words: "/home/vboyce/Research/maze-distractor-generator/curated_word_list.txt"
+exclude_words: "/home/vboyce/Research/maze-distractor-generator/word_lists/exclude.txt"
+include_words: "/home/vboyce/Research/maze-distractor-generator/word_lists/curated_word_list.txt"
 max_repeat: 1
