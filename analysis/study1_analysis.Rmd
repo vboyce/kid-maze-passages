@@ -1304,8 +1304,13 @@ stopifnot(nrow(change_points_rt) == nrow(mashing_sessions),
 # Defined here, not in the control chunk, because the text before that chunk
 # cites it.
 N_CONTROL_SHUFFLES <- 20
-# Accuracy at or below this counts as mashing (cited in the text below).
-MASHING_ACCURACY <- 0.6
+# How a segment's mode is diagnosed from its accuracy and geometric mean RT
+# (cited in the text below). Chosen from the accuracy x RT scatter of all
+# segments: every segment averaging under MASHING_RT has accuracy at most 0.73,
+# and every reading segment averages at least ~750 ms.
+MASHING_RT <- 700
+MASHING_MAX_ACCURACY <- 0.8
+STRUGGLING_ACCURACY <- 0.7
 DID_NOT_FINISH <- "excluded: did not finish"
 stopifnot(DID_NOT_FINISH %in% names(TRAJECTORY_STATUS_COLORS))
 # Sentence number in the session (1-49) of each word.
@@ -1344,51 +1349,93 @@ change_points_rt |>
                                "(from ", N_CONTROL_SHUFFLES, " shuffles of each session's sequence)."))
 ```
 
-#### Mashing or reading less carefully?
+#### Mashing, struggling, or reading less carefully?
 
-A change in accuracy can be a switch into or out of mashing, or a child reading more or less carefully. To tell them apart, each segment (the whole session if there's no split) is called "mashing" if its accuracy is at or below `r MASHING_ACCURACY` (chance is 0.5), and "reading" otherwise. Each session then gets one pattern:
+A change in accuracy can be a switch into or out of mashing, a child who is reading but struggling, or a child reading more or less carefully. Accuracy alone can't tell mashing from struggling, but RT can: mashing is fast, struggling is slow. Each segment (the whole session if there's no split) gets a mode from its accuracy and geometric mean RT (first selections between `r MIN_RT` and `r MAX_RT` ms):
 
-* **reading throughout**: no split, accuracy over `r MASHING_ACCURACY`;
-* **reads more / less carefully**: a split, both segments reading;
-* **starts mashing**: reading, then mashing;
-* **stops mashing**: mashing, then reading;
-* **mashing throughout**: no split (or both segments) at or below `r MASHING_ACCURACY`.
+* **mashing**: RT under `r MASHING_RT` ms and accuracy under `r MASHING_MAX_ACCURACY` (the accuracy condition only keeps a fast, accurate reader out);
+* **struggling**: RT of `r MASHING_RT` ms or more and accuracy at or below `r STRUGGLING_ACCURACY`;
+* **reading**: everything else.
 
-This is for every session that finished both stories, kept or not. The `r MASHING_ACCURACY` cutoff is a choice, and segments can be as short as `r MIN_SEGMENT_WORDS` words, where accuracy is noisy (a 20-word segment at a true 0.7 has a standard error of about 0.1).
+The cutoffs were chosen by eye from the scatter below, on the same data, so they describe these sessions rather than test anything. Segments can be as short as `r MIN_SEGMENT_WORDS` words, where accuracy is noisy (a 20-word segment at a true 0.7 has a standard error of about 0.1). This is for every session that finished both stories, kept or not.
 
-```{r change-point-patterns}
-SESSION_PATTERNS <- c("reading throughout", "reads more carefully", "reads less carefully",
-                      "starts mashing", "stops mashing", "mashing throughout")
-is_mashing <- function(accuracy) accuracy <= MASHING_ACCURACY
+```{r segment-modes, fig.width = 8, fig.height = 5}
+SEGMENT_MODES <- c("reading", "struggling", "mashing")
+segment_mode <- function(accuracy, rt) {
+  factor(case_when(rt < MASHING_RT & accuracy < MASHING_MAX_ACCURACY ~ "mashing",
+                   accuracy <= STRUGGLING_ACCURACY ~ "struggling",
+                   TRUE ~ "reading"),
+         levels = SEGMENT_MODES)
+}
 
 session_overall <- mashing_words |>
   summarize(accuracy_overall = mean(correct),
             rt_overall = exp(mean(log(rt[rt >= MIN_RT & rt <= MAX_RT]))),
             .by = session)
 
-session_patterns <- change_points_rt |>
+finished_change_points <- change_points_rt |>
   filter(status != DID_NOT_FINISH) |>
   left_join(session_overall, by = "session") |>
-  left_join(sentence_of_word, by = c("session", "split_after" = "word_order")) |>
-  mutate(pattern = factor(case_when(
-    !has_change & is_mashing(accuracy_overall) ~ "mashing throughout",
-    !has_change ~ "reading throughout",
-    is_mashing(accuracy_before) & is_mashing(accuracy_after) ~ "mashing throughout",
-    !is_mashing(accuracy_before) & is_mashing(accuracy_after) ~ "starts mashing",
-    is_mashing(accuracy_before) & !is_mashing(accuracy_after) ~ "stops mashing",
-    direction == "drop" ~ "reads less carefully",
-    TRUE ~ "reads more carefully"
-  ), levels = SESSION_PATTERNS))
+  left_join(sentence_of_word, by = c("session", "split_after" = "word_order"))
+stopifnot(!anyNA(select(finished_change_points, rt_before, rt_after, rt_overall)))
+
+# One row per segment: the whole session without a split, else before and after.
+segments <- bind_rows(
+  finished_change_points |> filter(!has_change) |>
+    transmute(session, status, segment = "whole session", accuracy = accuracy_overall, rt = rt_overall),
+  finished_change_points |> filter(has_change) |>
+    transmute(session, status, segment = "before split", accuracy = accuracy_before, rt = rt_before),
+  finished_change_points |> filter(has_change) |>
+    transmute(session, status, segment = "after split", accuracy = accuracy_after, rt = rt_after)
+) |>
+  mutate(mode = segment_mode(accuracy, rt))
+
+ggplot(segments, aes(x = rt, y = accuracy, color = mode, shape = status)) +
+  annotate("rect", xmin = 0, xmax = MASHING_RT, ymin = -Inf, ymax = MASHING_MAX_ACCURACY,
+           alpha = 0.08) +
+  annotate("rect", xmin = MASHING_RT, xmax = Inf, ymin = -Inf, ymax = STRUGGLING_ACCURACY,
+           alpha = 0.04) +
+  geom_point(size = 2, alpha = 0.7) +
+  scale_x_log10(breaks = c(200, 300, 500, 700, 1000, 1500, 2000)) +
+  scale_shape_manual(values = TRAJECTORY_STATUS_SHAPES) +
+  labs(x = "Geometric mean RT (ms, log scale)", y = "Accuracy", color = NULL, shape = NULL,
+       title = "Accuracy and RT of every segment (finished sessions)",
+       subtitle = str_c(nrow(segments), " segments from ", nrow(finished_change_points),
+                        " sessions. Shaded: mashing (left), struggling (lower right).")) +
+  theme(legend.position = "top", legend.box = "vertical")
+```
+
+Each session then gets one pattern from its segments' modes:
+
+```{r change-point-patterns}
+SESSION_PATTERNS <- c("reading throughout", "reads more carefully", "reads less carefully",
+                      "starts struggling", "stops struggling", "struggling throughout",
+                      "starts mashing", "stops mashing", "mashing throughout")
+
+session_patterns <- finished_change_points |>
+  mutate(mode_overall = segment_mode(accuracy_overall, rt_overall),
+         mode_before = segment_mode(accuracy_before, rt_before),
+         mode_after = segment_mode(accuracy_after, rt_after),
+         pattern = factor(case_when(
+           !has_change ~ str_c(mode_overall, " throughout"),
+           mode_before == mode_after & mode_before != "reading" ~ str_c(mode_before, " throughout"),
+           mode_after == "mashing" ~ "starts mashing",
+           mode_before == "mashing" ~ "stops mashing",
+           mode_after == "struggling" ~ "starts struggling",
+           mode_before == "struggling" ~ "stops struggling",
+           direction == "drop" ~ "reads less carefully",
+           TRUE ~ "reads more carefully"
+         ), levels = SESSION_PATTERNS))
 stopifnot(!anyNA(session_patterns$pattern),
           nrow(session_patterns) == sum(mashing_sessions$status != DID_NOT_FINISH))
 
 ggplot(session_patterns, aes(y = fct_rev(pattern), fill = status)) +
   geom_bar() +
+  scale_y_discrete(drop = FALSE) +
   scale_fill_manual(values = TRAJECTORY_STATUS_COLORS) +
   labs(x = "Sessions", y = NULL, fill = NULL,
-       title = "How each finished session's accuracy changes",
-       subtitle = str_c(nrow(session_patterns), " sessions; mashing = segment accuracy at or below ",
-                        MASHING_ACCURACY)) +
+       title = "How each finished session's reading changes",
+       subtitle = str_c(nrow(session_patterns), " sessions")) +
   theme(legend.position = "top")
 
 session_patterns |>
@@ -1397,10 +1444,10 @@ session_patterns |>
             median_split_sentence = median(session_sentence[has_change]),
             accuracy_before = median(accuracy_before[has_change]),
             accuracy_after = median(accuracy_after[has_change]),
-            rt_before = median(rt_before[has_change], na.rm = TRUE),
-            rt_after = median(rt_after[has_change], na.rm = TRUE),
+            rt_before = median(rt_before[has_change]),
+            rt_after = median(rt_after[has_change]),
             accuracy_overall = median(accuracy_overall),
-            rt_overall = median(rt_overall, na.rm = TRUE),
+            rt_overall = median(rt_overall),
             .by = pattern) |>
   arrange(pattern) |>
   mutate(across(starts_with("accuracy"), \(x) round(x, 2)), across(starts_with("rt"), round)) |>
@@ -1410,9 +1457,9 @@ session_patterns |>
                                " ms."))
 ```
 
-Accuracy and RT before and after the split, one line per session, for sessions with a split. The dashed line is the mashing cutoff.
+Accuracy and RT before and after the split, one line per session, for sessions with a split.
 
-```{r change-point-before-after, fig.width = 11, fig.height = 6}
+```{r change-point-before-after, fig.width = 13, fig.height = 6}
 split_patterns <- session_patterns |> filter(has_change)
 
 split_patterns |>
@@ -1422,21 +1469,20 @@ split_patterns |>
   pivot_longer(-c(session, pattern), names_to = c("measure", "segment"), names_sep = ":") |>
   mutate(segment = factor(segment, levels = c("before", "after"))) |>
   ggplot(aes(x = segment, y = value, group = session)) +
-  geom_hline(data = tibble(measure = "accuracy", value = MASHING_ACCURACY),
-             aes(yintercept = value), linetype = "dashed", color = "grey50") +
   geom_line(alpha = 0.5, color = SERIES_COLOR) +
   geom_point(size = 1, color = SERIES_COLOR) +
-  facet_grid(measure ~ pattern, scales = "free_y", switch = "y") +
+  facet_grid(measure ~ pattern, scales = "free_y", switch = "y",
+             labeller = labeller(pattern = label_wrap_gen(12))) +
   labs(x = NULL, y = NULL, title = "Accuracy and RT before and after the split, by pattern") +
   theme(strip.placement = "outside")
 ```
 
 When in the session the split comes:
 
-```{r change-point-timing, fig.width = 9, fig.height = 3.5}
+```{r change-point-timing, fig.width = 11, fig.height = 3.5}
 ggplot(split_patterns, aes(x = session_sentence)) +
   geom_histogram(binwidth = 4, boundary = 0, fill = SERIES_COLOR, color = "white") +
-  facet_wrap(~ pattern, nrow = 1) +
+  facet_wrap(~ pattern, nrow = 1, labeller = label_wrap_gen(12)) +
   labs(x = str_c("Sentence in the session (1-", N_PASSAGE_SENTENCES, ") of the split"), y = "Sessions",
        title = "Where the split falls")
 ```
