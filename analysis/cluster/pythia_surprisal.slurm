@@ -20,5 +20,4 @@ if [ ! -x "$PYTHON" ]; then
   echo "ERROR: no word-predictors environment at $PYTHON" >&2
   exit 1
 fi
-# -P: see analysis/pythia_surprisal.py
-"$PYTHON" -P analysis/pythia_surprisal.py
+"$PYTHON" analysis/pythia_surprisal.py

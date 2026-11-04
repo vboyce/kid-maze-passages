@@ -133,7 +133,7 @@ stopifnot(!anyNA(gam_word_means),
 
 # ---- 4. Adults (NS-Maze): word means for the same GAM ----
 # Like NS-Maze (Boyce & Levy 2023) Figure 4, GPT-2 x current word panel, but refit:
-# surprisals are from analysis/word_predictors.py (GPT-2 small, sliding window), and
+# surprisals are from analysis/gpt2_word_predictors.py (GPT-2 small, sliding window), and
 # the word selection is that of adult_child_comparison.Rmd. Readers below
 # ACCURACY_THRESHOLD are dropped; RTs are first selections, correct, before any
 # mistake in the sentence, in range, with a frequency for the word and previous word.

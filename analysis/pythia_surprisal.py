@@ -17,11 +17,8 @@ infini-gram index of the Pile is the standard Pile, so these are the models
 whose training data the n-gram counts describe.
 
 Run from the project root, in the word-predictors environment (on Engaging:
-analysis/cluster/pythia_surprisal.slurm), with -P:
-  python -P analysis/pythia_surprisal.py [--models 14m 70m] [--output PATH]
--P keeps analysis/ off the import path; without it, `import word_predictors`
-finds analysis/word_predictors.py (the GPT-2 script) instead of the package,
-and fails.
+analysis/cluster/pythia_surprisal.slurm):
+  python analysis/pythia_surprisal.py [--models 14m 70m] [--output PATH]
 """
 
 import argparse

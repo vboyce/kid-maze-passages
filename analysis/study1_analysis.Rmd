@@ -425,7 +425,7 @@ Note that dropping low-accuracy sessions disproportionately drops younger kids.
 
 # Word-level predictors
 
-Word-level predictors are from `analysis/word_predictors.py` (`data_clean/word_predictors.csv`):
+Word-level predictors are from `analysis/gpt2_word_predictors.py` (`data_clean/word_predictors.csv`):
 
 * **surprisal**: GPT-2 (small) surprisal in bits, given the story so far, summed over the word's tokens
 * **frequency**: wordfreq Zipf frequency
@@ -1726,7 +1726,7 @@ imap(predictor_check_models, \(model, addition) {
 
 ### Surprisal with the first story as context
 
-The surprisals above give GPT-2 only the current story as context. But a child reading their second story had just read the first, so the first story is also context. `analysis/word_predictors.py --full-context` (`data_clean/word_predictors_full_context.csv`) also scores each story read second, after the other story, as continuous text. This compares the two versions as predictors of second-story RT. The words and the model are as in the base model above, but the by-word means are over only the children who read that story second.
+The surprisals above give GPT-2 only the current story as context. But a child reading their second story had just read the first, so the first story is also context. `analysis/gpt2_word_predictors.py --full-context` (`data_clean/word_predictors_full_context.csv`) also scores each story read second, after the other story, as continuous text. This compares the two versions as predictors of second-story RT. The words and the model are as in the base model above, but the by-word means are over only the children who read that story second.
 
 ```{r full-context-data}
 full_context_predictors <- read_csv(here("data_clean", "word_predictors_full_context.csv"),

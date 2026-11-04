@@ -55,7 +55,7 @@ Raw and hand-coded participant data live in `data/identifiable/`, which is not i
   `Rscript -e 'rmarkdown::render("analysis/study1_analysis.Rmd", output_dir = here::here("analysis", "reports"))'`.
   `study1_analysis` is the main report (feasibility, exclusions, reliability, exploratory
   analyses); `prereg_models` and `prereg_goal_d` report the pre-registered Bayesian models.
-- Word predictors: `analysis/word_predictors.py` (`--full-context` for the second file).
+- Word predictors: `analysis/gpt2_word_predictors.py` (`--full-context` for the second file).
 - CHS bundle: `bash stimuli-build/build_chs.sh`.
 
 Known issues that affect how the expt-1 data should be analyzed (e.g. `cumrt` missing the

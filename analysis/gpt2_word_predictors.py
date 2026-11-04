@@ -37,10 +37,10 @@ word_position, read_after), with:
 Rows with read_after empty have the same surprisal as word_predictors.csv.
 
 Run from the project root:
-  .venv/bin/python analysis/word_predictors.py
-  .venv/bin/python analysis/word_predictors.py --passages data_clean/nsmaze_passages.csv \
+  .venv/bin/python analysis/gpt2_word_predictors.py
+  .venv/bin/python analysis/gpt2_word_predictors.py --passages data_clean/nsmaze_passages.csv \
       --output data_clean/nsmaze_word_predictors.csv --n-stories 10
-  .venv/bin/python analysis/word_predictors.py --full-context
+  .venv/bin/python analysis/gpt2_word_predictors.py --full-context
 """
 
 import argparse

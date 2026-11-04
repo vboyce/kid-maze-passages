@@ -16,7 +16,7 @@ they apply. Reads:
   data_clean/nsmaze_maze.csv, nsmaze_word_predictors.csv   (adults)
 To rebuild the adult files:
   Rscript analysis/import_nsmaze.R
-  .venv/bin/python analysis/word_predictors.py --passages data_clean/nsmaze_passages.csv \
+  .venv/bin/python analysis/gpt2_word_predictors.py --passages data_clean/nsmaze_passages.csv \
       --output data_clean/nsmaze_word_predictors.csv --n-stories 10
 Then:
   Rscript -e 'rmarkdown::render("analysis/adult_child_comparison.Rmd", output_dir = "analysis/reports")'
@@ -72,7 +72,7 @@ adult_words <- nsmaze |>
             story_position = 1, sentence, word_position = word_num + 1L, correct, rt,
             status = if_else(accuracy >= ACCURACY_THRESHOLD, "kept", names(STATUS_COLORS)[2]))
 
-# ---- Word predictors, from the same pipeline for both (analysis/word_predictors.py) ----
+# ---- Word predictors, from the same pipeline for both (analysis/gpt2_word_predictors.py) ----
 # Previous-word predictors are the previous word in the text.
 add_previous <- function(predictors) {
   predictors |>
@@ -132,7 +132,7 @@ readers |>
 | after a mistake | must select the right word before going on | moves on to the next word |
 | exclusions | did not finish, repeat sessions, accuracy under `r ACCURACY_THRESHOLD` | accuracy under `r ACCURACY_THRESHOLD` (every adult in the data finished) |
 
-**The same rules for both groups here.** Accuracy and RT leave out the first word of each sentence. RTs are those of the first selection, and RT averages use RTs from `r MIN_RT` to `r MAX_RT` ms. Predictors come from the same pipeline (`analysis/word_predictors.py`): GPT-2 (small) surprisal in bits, wordfreq Zipf frequency, and length in characters without outer punctuation. The Natural Stories are longer than GPT-2's context, so their surprisals use a sliding window, with at least 512 tokens of context; the children's stories fit in one window.
+**The same rules for both groups here.** Accuracy and RT leave out the first word of each sentence. RTs are those of the first selection, and RT averages use RTs from `r MIN_RT` to `r MAX_RT` ms. Predictors come from the same pipeline (`analysis/gpt2_word_predictors.py`): GPT-2 (small) surprisal in bits, wordfreq Zipf frequency, and length in characters without outer punctuation. The Natural Stories are longer than GPT-2's context, so their surprisals use a sliding window, with at least 512 tokens of context; the children's stories fit in one window.
 
 **Not as in the NS-Maze paper.** The paper used several language models, unigram frequency in log2 per billion words from its own corpus counts, and Bayesian mixed models. Here there is one language model, wordfreq frequency (Zipf: log10 per billion), and regressions on by-word mean RTs, so the numbers aren't identical to the paper's.
 
