@@ -1254,10 +1254,12 @@ word_binomial[[1]]$words |>
 
 ### Do some children switch partway through?
 
-For each session, the words in reading order are split once, at the point that best separates a stretch of higher accuracy from a stretch of lower accuracy (two segments, each with its own error rate). The split is kept if it improves BIC over a single error rate for the whole session; it costs two parameters (the second rate and where the split is). Each segment must have at least `r MIN_SEGMENT_WORDS` words. A switch to mashing would show up as a split where accuracy drops toward 0.5 and RTs get faster.
+Each session's words, in reading order, are cut into segments, each with its own error rate. The cut points are the ones that best fit the sequence of correct and wrong selections, found exactly by dynamic programming over every possible set of cuts, with each segment at least `r MIN_SEGMENT_WORDS` words long. Each extra segment must pay for itself by BIC: it costs two parameters (its error rate and where it starts), so a session with no real change stays one segment. A session can have any number of segments, so a child can switch into mashing and back out.
+
+The segments come from accuracy alone. RT is used afterwards, to say what kind of segment each one is (below).
 
 ```{r change-points}
-# Vectorized over segments, so all the splits of a session are scored at once.
+# Vectorized over segments, so all the candidate segments ending at a word are scored at once.
 bernoulli_log_lik <- function(n_correct, n) {
   n_wrong <- n - n_correct
   # 0 * log(0) is 0, for segments with all correct or all wrong
@@ -1265,102 +1267,116 @@ bernoulli_log_lik <- function(n_correct, n) {
     if_else(n_wrong > 0, n_wrong * log(n_wrong / n), 0)
 }
 
-# The best single split of one session's correct/incorrect sequence, and
-# whether it beats one error rate by BIC.
-find_change_point <- function(correct) {
+# The segmentation of one session's correct/incorrect sequence with the lowest
+# BIC: -2 log-likelihood plus 2 log(n) per segment. Optimal partitioning:
+# best_cost[j + 1] is the lowest cost of the first j words, and
+# previous_end[j + 1] is where the last segment before word j's segment ends.
+fit_accuracy_segments <- function(correct) {
   n <- length(correct)
-  splits <- MIN_SEGMENT_WORDS:(n - MIN_SEGMENT_WORDS)
-  cum_correct <- cumsum(correct)
-  split_log_liks <- bernoulli_log_lik(cum_correct[splits], splits) +
-    bernoulli_log_lik(cum_correct[n] - cum_correct[splits], n - splits)
-  best <- which.max(split_log_liks)
-  k <- splits[best]
-  bic_one <- -2 * bernoulli_log_lik(cum_correct[n], n) + 1 * log(n)
-  bic_split <- -2 * split_log_liks[best] + 3 * log(n)
-  tibble(split_after = k, accuracy_before = mean(correct[1:k]),
-         accuracy_after = mean(correct[(k + 1):n]), bic_improvement = bic_one - bic_split)
+  stopifnot(n >= 2 * MIN_SEGMENT_WORDS)
+  cum_correct <- c(0, cumsum(correct))
+  penalty <- 2 * log(n)
+  best_cost <- c(0, rep(Inf, n))
+  previous_end <- rep(NA_integer_, n + 1)
+  for (j in MIN_SEGMENT_WORDS:n) {
+    ends_before <- 0:(j - MIN_SEGMENT_WORDS)
+    ends_before <- ends_before[is.finite(best_cost[ends_before + 1])]
+    costs <- best_cost[ends_before + 1] + penalty -
+      2 * bernoulli_log_lik(cum_correct[j + 1] - cum_correct[ends_before + 1], j - ends_before)
+    best <- which.min(costs)
+    best_cost[j + 1] <- costs[best]
+    previous_end[j + 1] <- ends_before[best]
+  }
+  segment_ends <- n
+  while (previous_end[segment_ends[1] + 1] > 0) {
+    segment_ends <- c(previous_end[segment_ends[1] + 1], segment_ends)
+  }
+  tibble(segment = seq_along(segment_ends),
+         first_word = c(1, head(segment_ends, -1) + 1),
+         last_word = segment_ends)
 }
 
-change_points <- mashing_words |>
-  summarize(find_change_point(correct), n_words = n(), .by = c(session, status)) |>
-  mutate(has_change = bic_improvement > 0,
-         direction = if_else(accuracy_after < accuracy_before, "drop", "rise"))
-
-# RT of every first selection in range, before and after the split.
-change_point_rt <- mashing_words |>
-  inner_join(change_points |> select(session, split_after), by = "session") |>
-  filter(rt >= MIN_RT, rt <= MAX_RT) |>
-  mutate(segment = if_else(word_order <= split_after, "before", "after")) |>
-  summarize(rt = exp(mean(log(rt))), .by = c(session, segment)) |>
-  pivot_wider(names_from = segment, values_from = rt, names_prefix = "rt_")
-change_points_rt <- change_points |> left_join(change_point_rt, by = "session")
+# Every session's segments, with each segment's accuracy, RT and length.
+segment_words <- mashing_words |>
+  nest(.by = c(session, status)) |>
+  mutate(segments = map(data, \(words) fit_accuracy_segments(words$correct))) |>
+  select(session, status, segments) |>
+  unnest(segments) |>
+  inner_join(mashing_words |> select(session, word_order, correct, rt),
+             by = join_by(session, between(y$word_order, x$first_word, x$last_word)))
+session_segments <- segment_words |>
+  summarize(n_words = n(), accuracy = mean(correct),
+            rt = exp(mean(log(rt[rt >= MIN_RT & rt <= MAX_RT]))),
+            .by = c(session, status, segment, first_word, last_word)) |>
+  mutate(n_segments = n(), .by = session)
+stopifnot(sum(session_segments$n_words) == nrow(mashing_words),
+          all(session_segments$n_words >= MIN_SEGMENT_WORDS))
 # RT is missing only where a segment has no first selection in the RT range,
 # which should only happen in the sessions too slow for an RT model.
-missing_rt_sessions <- change_points_rt$session[is.na(change_points_rt$rt_before) |
-                                                   is.na(change_points_rt$rt_after)]
-stopifnot(nrow(change_points_rt) == nrow(mashing_sessions),
-          all(missing_rt_sessions %in% no_rt_model_sessions$session))
+stopifnot(all(session_segments$session[is.na(session_segments$rt)] %in% no_rt_model_sessions$session))
 
 # Defined here, not in the control chunk, because the text before that chunk
 # cites it.
 N_CONTROL_SHUFFLES <- 20
 # How a segment's mode is diagnosed from its accuracy and geometric mean RT
 # (cited in the text below). Chosen from the accuracy x RT scatter of all
-# segments: every segment averaging under MASHING_RT has accuracy at most 0.73,
-# and every reading segment averages at least ~750 ms.
+# segments with a single split (2026-11-04): every segment averaging under
+# MASHING_RT had accuracy at most 0.73, and every reading segment averaged at
+# least ~750 ms.
 MASHING_RT <- 700
 MASHING_MAX_ACCURACY <- 0.8
 STRUGGLING_ACCURACY <- 0.7
 DID_NOT_FINISH <- "excluded: did not finish"
 stopifnot(DID_NOT_FINISH %in% names(TRAJECTORY_STATUS_COLORS))
-# Sentence number in the session (1-49) of each word.
-sentence_of_word <- mashing_words |> distinct(session, word_order, trial_index) |>
-  mutate(session_sentence = dense_rank(trial_index), .by = session)
 ```
 
-BIC charges the split's location as one parameter, but the location was chosen as the best of hundreds, so it isn't obvious how often BIC would favor a split when there is no change. As a negative control, each session's sequence of correct and wrong selections is shuffled, which keeps its accuracy but removes any change, and the split is searched for again, `r N_CONTROL_SHUFFLES` times per session. Every split found in shuffled data is a false flag, so the share of shuffled sessions with a split, times the number of sessions, is how many of the observed splits to expect by chance.
+BIC charges each cut's location as one parameter, but the locations are chosen as the best of many, so it isn't obvious how often BIC would cut a session that has no change. As a negative control, each session's sequence of correct and wrong selections is shuffled, which keeps its accuracy but removes any change, and the segmentation is run again, `r N_CONTROL_SHUFFLES` times per session. Every cut found in shuffled data is a false flag.
 
 ```{r change-point-control}
 set.seed(20261103)
 
-shuffled_change_points <- map(seq_len(N_CONTROL_SHUFFLES), \(i) {
+shuffled_segment_counts <- map(seq_len(N_CONTROL_SHUFFLES), \(i) {
   mashing_words |>
-    summarize(find_change_point(sample(correct)), .by = c(session, status)) |>
+    summarize(n_segments = nrow(fit_accuracy_segments(sample(correct))), .by = c(session, status)) |>
     mutate(shuffle = i)
 }) |>
   list_rbind()
-stopifnot(nrow(shuffled_change_points) == N_CONTROL_SHUFFLES * nrow(mashing_sessions))
+stopifnot(nrow(shuffled_segment_counts) == N_CONTROL_SHUFFLES * nrow(mashing_sessions))
 
-shuffled_flag_rates <- shuffled_change_points |>
-  summarize(shuffled_flag_rate = mean(bic_improvement > 0), .by = status)
+shuffled_flag_rates <- shuffled_segment_counts |>
+  summarize(shuffled_share_cut = mean(n_segments > 1), shuffled_mean_cuts = mean(n_segments - 1),
+            .by = status)
 
-change_points_rt |>
+session_segments |>
   filter(status != DID_NOT_FINISH) |>
-  summarize(sessions = n(), with_change = sum(has_change),
-            drops = sum(has_change & direction == "drop"), rises = sum(has_change & direction == "rise"),
-            .by = status) |>
+  distinct(session, status, n_segments) |>
+  summarize(sessions = n(), with_cuts = sum(n_segments > 1), cuts = sum(n_segments - 1),
+            most_cuts = max(n_segments - 1), .by = status) |>
   left_join(shuffled_flag_rates, by = "status") |>
-  mutate(expected_false_flags = round(sessions * shuffled_flag_rate, 1),
-         shuffled_flag_rate = round(shuffled_flag_rate, 3)) |>
-  relocate(expected_false_flags, .after = with_change) |>
+  mutate(expected_sessions_with_cuts = round(sessions * shuffled_share_cut, 1),
+         expected_cuts = round(sessions * shuffled_mean_cuts, 1),
+         shuffled_share_cut = round(shuffled_share_cut, 3)) |>
+  select(status, sessions, with_cuts, expected_sessions_with_cuts, cuts, expected_cuts, most_cuts,
+         shuffled_share_cut) |>
   arrange(status) |>
-  knitr::kable(caption = str_c("Finished sessions whose accuracy is better described by two segments than one ",
-                               "(by BIC), and how many would be flagged with no real change ",
-                               "(from ", N_CONTROL_SHUFFLES, " shuffles of each session's sequence)."))
+  knitr::kable(caption = str_c("Finished sessions cut into more than one segment, and how many sessions ",
+                               "and cuts to expect with no real change (from ", N_CONTROL_SHUFFLES,
+                               " shuffles of each session's sequence)."))
 ```
 
 #### Mashing, struggling, or reading less carefully?
 
-A change in accuracy can be a switch into or out of mashing, a child who is reading but struggling, or a child reading more or less carefully. Accuracy alone can't tell mashing from struggling, but RT can: mashing is fast, struggling is slow. Each segment (the whole session if there's no split) gets a mode from its accuracy and geometric mean RT (first selections between `r MIN_RT` and `r MAX_RT` ms):
+A change in accuracy can be a switch into or out of mashing, a child who is reading but struggling, or a child reading more or less carefully. Accuracy alone can't tell mashing from struggling, but RT can: mashing is fast, struggling is slow. Each segment gets a mode from its accuracy and geometric mean RT (first selections between `r MIN_RT` and `r MAX_RT` ms):
 
 * **mashing**: RT under `r MASHING_RT` ms and accuracy under `r MASHING_MAX_ACCURACY` (the accuracy condition only keeps a fast, accurate reader out);
 * **struggling**: RT of `r MASHING_RT` ms or more and accuracy at or below `r STRUGGLING_ACCURACY`;
 * **reading**: everything else.
 
-The cutoffs were chosen by eye from the scatter below, on the same data, so they describe these sessions rather than test anything. Segments can be as short as `r MIN_SEGMENT_WORDS` words, where accuracy is noisy (a 20-word segment at a true 0.7 has a standard error of about 0.1). This is for every session that finished both stories, kept or not.
+The cutoffs were chosen by eye from a scatter like the one below, on the same data, so they describe these sessions rather than test anything. Segments can be as short as `r MIN_SEGMENT_WORDS` words, where accuracy is noisy (a 20-word segment at a true 0.7 has a standard error of about 0.1). This is for every session that finished both stories, kept or not.
 
 ```{r segment-modes, fig.width = 8, fig.height = 5}
 SEGMENT_MODES <- c("reading", "struggling", "mashing")
+SEGMENT_MODE_COLORS <- setNames(c(SERIES_COLOR, "#e3a72f", "#d6455d"), SEGMENT_MODES)
 segment_mode <- function(accuracy, rt) {
   factor(case_when(rt < MASHING_RT & accuracy < MASHING_MAX_ACCURACY ~ "mashing",
                    accuracy <= STRUGGLING_ACCURACY ~ "struggling",
@@ -1368,123 +1384,109 @@ segment_mode <- function(accuracy, rt) {
          levels = SEGMENT_MODES)
 }
 
-session_overall <- mashing_words |>
-  summarize(accuracy_overall = mean(correct),
-            rt_overall = exp(mean(log(rt[rt >= MIN_RT & rt <= MAX_RT]))),
-            .by = session)
-
-finished_change_points <- change_points_rt |>
+finished_segments <- session_segments |>
   filter(status != DID_NOT_FINISH) |>
-  left_join(session_overall, by = "session") |>
-  left_join(sentence_of_word, by = c("session", "split_after" = "word_order"))
-stopifnot(!anyNA(select(finished_change_points, rt_before, rt_after, rt_overall)))
-
-# One row per segment: the whole session without a split, else before and after.
-segments <- bind_rows(
-  finished_change_points |> filter(!has_change) |>
-    transmute(session, status, segment = "whole session", accuracy = accuracy_overall, rt = rt_overall),
-  finished_change_points |> filter(has_change) |>
-    transmute(session, status, segment = "before split", accuracy = accuracy_before, rt = rt_before),
-  finished_change_points |> filter(has_change) |>
-    transmute(session, status, segment = "after split", accuracy = accuracy_after, rt = rt_after)
-) |>
   mutate(mode = segment_mode(accuracy, rt))
+stopifnot(!anyNA(select(finished_segments, rt, mode)))
 
-ggplot(segments, aes(x = rt, y = accuracy, color = mode, shape = status)) +
-  annotate("rect", xmin = 0, xmax = MASHING_RT, ymin = -Inf, ymax = MASHING_MAX_ACCURACY,
-           alpha = 0.08) +
-  annotate("rect", xmin = MASHING_RT, xmax = Inf, ymin = -Inf, ymax = STRUGGLING_ACCURACY,
-           alpha = 0.04) +
+ggplot(finished_segments, aes(x = rt, y = accuracy, color = mode, shape = status)) +
+  annotate("rect", xmin = 0, xmax = MASHING_RT, ymin = -Inf, ymax = MASHING_MAX_ACCURACY, alpha = 0.08) +
+  annotate("rect", xmin = MASHING_RT, xmax = Inf, ymin = -Inf, ymax = STRUGGLING_ACCURACY, alpha = 0.04) +
   geom_point(size = 2, alpha = 0.7) +
   scale_x_log10(breaks = c(200, 300, 500, 700, 1000, 1500, 2000)) +
+  scale_color_manual(values = SEGMENT_MODE_COLORS) +
   scale_shape_manual(values = TRAJECTORY_STATUS_SHAPES) +
   labs(x = "Geometric mean RT (ms, log scale)", y = "Accuracy", color = NULL, shape = NULL,
        title = "Accuracy and RT of every segment (finished sessions)",
-       subtitle = str_c(nrow(segments), " segments from ", nrow(finished_change_points),
+       subtitle = str_c(nrow(finished_segments), " segments from ", n_distinct(finished_segments$session),
                         " sessions. Shaded: mashing (left), struggling (lower right).")) +
   theme(legend.position = "top", legend.box = "vertical")
+
+finished_segments |>
+  summarize(segments = n(), sessions = n_distinct(session), words = sum(n_words),
+            median_words = median(n_words), median_accuracy = round(median(accuracy), 2),
+            median_rt = round(median(rt)), .by = mode) |>
+  arrange(mode) |>
+  knitr::kable(caption = "Segments by mode (finished sessions)")
 ```
 
-Each session then gets one pattern from its segments' modes:
+Each session's pattern is its sequence of modes, with neighboring segments of the same mode merged; a session that reads throughout but whose accuracy changes is "reading, accuracy changes".
 
 ```{r change-point-patterns}
-SESSION_PATTERNS <- c("reading throughout", "reads more carefully", "reads less carefully",
-                      "starts struggling", "stops struggling", "struggling throughout",
-                      "starts mashing", "stops mashing", "mashing throughout")
-
-session_patterns <- finished_change_points |>
-  mutate(mode_overall = segment_mode(accuracy_overall, rt_overall),
-         mode_before = segment_mode(accuracy_before, rt_before),
-         mode_after = segment_mode(accuracy_after, rt_after),
-         pattern = factor(case_when(
-           !has_change ~ str_c(mode_overall, " throughout"),
-           mode_before == mode_after & mode_before != "reading" ~ str_c(mode_before, " throughout"),
-           mode_after == "mashing" ~ "starts mashing",
-           mode_before == "mashing" ~ "stops mashing",
-           mode_after == "struggling" ~ "starts struggling",
-           mode_before == "struggling" ~ "stops struggling",
-           direction == "drop" ~ "reads less carefully",
-           TRUE ~ "reads more carefully"
-         ), levels = SESSION_PATTERNS))
-stopifnot(!anyNA(session_patterns$pattern),
-          nrow(session_patterns) == sum(mashing_sessions$status != DID_NOT_FINISH))
+session_patterns <- finished_segments |>
+  arrange(session, segment) |>
+  summarize(modes = list(rle(as.character(mode))$values), n_segments = n(),
+            accuracy_overall = sum(accuracy * n_words) / sum(n_words), .by = c(session, status)) |>
+  mutate(pattern = map2_chr(modes, n_segments, \(modes, n_segments) case_when(
+    length(modes) == 1 & modes[1] == "reading" & n_segments == 1 ~ "reading throughout",
+    length(modes) == 1 & modes[1] == "reading" ~ "reading, accuracy changes",
+    length(modes) == 1 ~ str_c(modes[1], " throughout"),
+    TRUE ~ str_flatten(modes, " → ")
+  )))
+# Order patterns by how much mashing / struggling they contain, then by count.
+pattern_order <- session_patterns |>
+  count(pattern) |>
+  mutate(has_mashing = str_detect(pattern, "mashing"), has_struggling = str_detect(pattern, "struggling")) |>
+  arrange(has_mashing, has_struggling, desc(n)) |>
+  pull(pattern)
+session_patterns <- session_patterns |> mutate(pattern = factor(pattern, levels = pattern_order))
+stopifnot(nrow(session_patterns) == sum(mashing_sessions$status != DID_NOT_FINISH))
 
 ggplot(session_patterns, aes(y = fct_rev(pattern), fill = status)) +
   geom_bar() +
-  scale_y_discrete(drop = FALSE) +
   scale_fill_manual(values = TRAJECTORY_STATUS_COLORS) +
   labs(x = "Sessions", y = NULL, fill = NULL,
        title = "How each finished session's reading changes",
        subtitle = str_c(nrow(session_patterns), " sessions")) +
-  theme(legend.position = "top")
+  theme(legend.position = "top", plot.title.position = "plot")
 
-session_patterns |>
-  summarize(sessions = n(),
-            kept = sum(status == "kept"),
-            median_split_sentence = median(session_sentence[has_change]),
-            accuracy_before = median(accuracy_before[has_change]),
-            accuracy_after = median(accuracy_after[has_change]),
-            rt_before = median(rt_before[has_change]),
-            rt_after = median(rt_after[has_change]),
-            accuracy_overall = median(accuracy_overall),
-            rt_overall = median(rt_overall),
-            .by = pattern) |>
-  arrange(pattern) |>
-  mutate(across(starts_with("accuracy"), \(x) round(x, 2)), across(starts_with("rt"), round)) |>
-  knitr::kable(caption = str_c("Medians by pattern. Before/after columns and the split sentence (1-",
-                               N_PASSAGE_SENTENCES, ") are for sessions with a split only; RT is the ",
-                               "geometric mean of first selections between ", MIN_RT, " and ", MAX_RT,
-                               " ms."))
+finished_segments |>
+  summarize(words = sum(n_words), .by = c(status, mode)) |>
+  mutate(share = words / sum(words), .by = status) |>
+  select(-words) |>
+  pivot_wider(names_from = mode, values_from = share, values_fill = 0) |>
+  left_join(finished_segments |>
+              summarize(any_mashing = any(mode == "mashing"), any_struggling = any(mode == "struggling"),
+                        .by = c(session, status)) |>
+              summarize(sessions = n(), with_mashing = sum(any_mashing), with_struggling = sum(any_struggling),
+                        .by = status),
+            by = "status") |>
+  relocate(sessions, with_mashing, with_struggling, .after = status) |>
+  mutate(across(any_of(SEGMENT_MODES), \(x) round(x, 3))) |>
+  knitr::kable(caption = "Share of each status's words in each mode, and sessions with any mashing or struggling segment")
 ```
 
-Accuracy and RT before and after the split, one line per session, for sessions with a split.
+Every finished session that isn't "reading throughout" as a row, colored by mode along the session, with a gap between segments. Rows are grouped by whether the session has any mashing, else any struggling; within a group, the most accurate are at the top.
 
-```{r change-point-before-after, fig.width = 13, fig.height = 6}
-split_patterns <- session_patterns |> filter(has_change)
+```{r change-point-timelines, fig.width = 10, fig.height = 7}
+TIMELINE_GROUPS <- c("reading, accuracy changes", "some struggling", "some mashing")
+# Gap (in words) left between neighboring segments so the cuts are visible.
+TIMELINE_GAP_WORDS <- 2
 
-split_patterns |>
-  transmute(session, pattern,
-            `accuracy:before` = accuracy_before, `accuracy:after` = accuracy_after,
-            `RT (ms):before` = rt_before, `RT (ms):after` = rt_after) |>
-  pivot_longer(-c(session, pattern), names_to = c("measure", "segment"), names_sep = ":") |>
-  mutate(segment = factor(segment, levels = c("before", "after"))) |>
-  ggplot(aes(x = segment, y = value, group = session)) +
-  geom_line(alpha = 0.5, color = SERIES_COLOR) +
-  geom_point(size = 1, color = SERIES_COLOR) +
-  facet_grid(measure ~ pattern, scales = "free_y", switch = "y",
-             labeller = labeller(pattern = label_wrap_gen(12))) +
-  labs(x = NULL, y = NULL, title = "Accuracy and RT before and after the split, by pattern") +
-  theme(strip.placement = "outside")
-```
+timeline_rows <- session_patterns |>
+  filter(pattern != "reading throughout") |>
+  mutate(group = factor(case_when(str_detect(pattern, "mashing") ~ "some mashing",
+                                  str_detect(pattern, "struggling") ~ "some struggling",
+                                  TRUE ~ "reading, accuracy changes"), levels = TIMELINE_GROUPS)) |>
+  mutate(row = rank(accuracy_overall, ties.method = "first"), .by = group) |>
+  mutate(group_label = fct_relabel(group, \(g) str_c(g, " (", table(group)[g], ")")))
+stopifnot(all(timeline_rows$pattern != "reading throughout"), !anyNA(timeline_rows$group))
 
-When in the session the split comes:
-
-```{r change-point-timing, fig.width = 11, fig.height = 3.5}
-ggplot(split_patterns, aes(x = session_sentence)) +
-  geom_histogram(binwidth = 4, boundary = 0, fill = SERIES_COLOR, color = "white") +
-  facet_wrap(~ pattern, nrow = 1, labeller = label_wrap_gen(12)) +
-  labs(x = str_c("Sentence in the session (1-", N_PASSAGE_SENTENCES, ") of the split"), y = "Sessions",
-       title = "Where the split falls")
+finished_segments |>
+  inner_join(timeline_rows |> select(session, row, group_label), by = "session") |>
+  ggplot() +
+  geom_rect(aes(xmin = first_word - 0.5 + TIMELINE_GAP_WORDS / 2, xmax = last_word + 0.5 - TIMELINE_GAP_WORDS / 2,
+                ymin = row - 0.45, ymax = row + 0.45, fill = mode)) +
+  facet_grid(group_label ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  scale_fill_manual(values = SEGMENT_MODE_COLORS) +
+  labs(x = "Word number in the session", y = NULL, fill = NULL,
+       title = "Segments of each finished session, by mode",
+       subtitle = str_c(sum(session_patterns$pattern == "reading throughout"),
+                        " sessions that read throughout with no cut are left out")) +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), panel.grid.major.y = element_blank(),
+        panel.grid.minor.y = element_blank(), strip.placement = "outside",
+        strip.text.y.left = element_text(angle = 0, hjust = 1), legend.position = "top",
+        plot.title.position = "plot")
 ```
 
 ### Do predictor slopes differ by accuracy?
@@ -1545,38 +1547,40 @@ per_session_slopes |>
   knitr::kable()
 ```
 
-The same slopes with the possible mashing removed: for each session with an accuracy change point (above), only the words in its higher-accuracy segment are kept. Buckets are still by the accuracy of the whole session. If the flatter slopes at low accuracy came only from mashing, they should move toward the high-accuracy slopes here.
+The same slopes with the mashing removed: only words outside the sessions' mashing segments (above) are kept, for every session with enough correct RTs left for a model. Buckets are still by the accuracy of the whole session. If the flatter slopes at low accuracy came only from mashing, they should move toward the high-accuracy slopes here.
 
 ```{r slopes-by-accuracy-no-mashing}
-# For sessions with a change point, the word numbers of the higher-accuracy segment.
-kept_segment_words <- mashing_words |>
-  left_join(change_points |> select(session, has_change, split_after, direction), by = "session") |>
-  filter(!has_change |
-           (direction == "drop" & word_order <= split_after) |
-           (direction == "rise" & word_order > split_after))
+words_outside_mashing <- segment_words |>
+  inner_join(session_segments |> mutate(mode = segment_mode(accuracy, rt)) |>
+               select(session, segment, mode), by = c("session", "segment")) |>
+  filter(mode != "mashing") |>
+  select(session, word_order) |>
+  inner_join(mashing_words, by = c("session", "word_order"))
 
-slopes_without_mashing <- kept_segment_words |>
+slopes_without_mashing <- words_outside_mashing |>
   filter(!session %in% no_rt_model_sessions$session,
          correct == 1, rt >= MIN_RT, rt <= MAX_RT) |>
+  filter(n() >= MIN_RT_WORDS_FOR_MODEL, .by = session) |>
   nest(.by = session) |>
   mutate(coefs = map(data, \(words) broom::tidy(fit_session_rt_model(words)))) |>
   select(session, coefs) |>
   unnest(coefs) |>
   filter(term %in% SESSION_RT_PREDICTORS)
-stopifnot(setequal(slopes_without_mashing$session, per_session_slopes$session))
+stopifnot(all(slopes_without_mashing$session %in% per_session_slopes$session))
 
 per_session_slopes |>
   select(session, term, bucket, all_words = estimate) |>
   mutate(term_name = c("surprisal", "length", "zipf_frequency")[as.integer(term)]) |>
-  left_join(slopes_without_mashing |> select(session, term_name = term, higher_accuracy_segment = estimate),
+  left_join(slopes_without_mashing |> select(session, term_name = term, outside_mashing = estimate),
             by = c("session", "term_name")) |>
   summarize(sessions = n(),
             median_all_words = median(all_words),
-            median_higher_accuracy_segment = median(higher_accuracy_segment),
+            sessions_outside_mashing = sum(!is.na(outside_mashing)),
+            median_outside_mashing = median(outside_mashing, na.rm = TRUE),
             .by = c(term, bucket)) |>
   arrange(term, bucket) |>
   mutate(across(where(is.double), \(x) round(x, 4))) |>
-  knitr::kable(caption = "Median per-session slopes (log RT), all words vs. the higher-accuracy segment only")
+  knitr::kable(caption = "Median per-session slopes (log RT), all words vs. words outside mashing segments")
 ```
 
 ## Shape of the surprisal effect (GAM)
