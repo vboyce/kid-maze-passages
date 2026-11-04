@@ -64,13 +64,20 @@ def story_token_counts(surprisal_rows):
     return totals
 
 
-def score_model(size, word_rows):
+def load_pythia(size):
+    """(model name, revision, tokenizer, model) for the final checkpoint of a
+    standard Pythia model, in float32 on the CPU. Also used by
+    analysis/pythia_unigram_surprisal.py."""
     model_name = f"EleutherAI/pythia-{size}"
     # The snapshot folder is named by the commit, which records exactly which
-    # weights were scored.
+    # weights were used.
     snapshot = Path(snapshot_download(model_name, revision="main", allow_patterns=MODEL_FILES))
-    revision = snapshot.name
     tokenizer, model = load_causal_lm(str(snapshot))
+    return model_name, snapshot.name, tokenizer, model
+
+
+def score_model(size, word_rows):
+    model_name, revision, tokenizer, model = load_pythia(size)
     rows = contextual_surprisal(word_rows, tokenizer, model, window_stride=WINDOW_STRIDE)
     assert len(rows) == len(word_rows), f"{model_name}: {len(rows)} rows for {len(word_rows)} words"
     bad = [row for row in rows if not (math.isfinite(row["surprisal"]) and row["surprisal"] >= 0)]

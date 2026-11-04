@@ -1,7 +1,8 @@
 #!/bin/bash
-# Fit the per-session guessing HMM (analysis/guessing_hmm.R), one session per
-# core. Submit from the repo root on the cluster:
-#   sbatch analysis/cluster/guessing_hmm.slurm
+# Fit one variant of the per-session guessing HMM (analysis/guessing_hmm.R),
+# one session per core. Submit from the repo root on the cluster:
+#   sbatch analysis/cluster/guessing_hmm.slurm <variant> <stay_prior_strength>
+#   sbatch analysis/cluster/guessing_hmm.slurm v3_difficulty 1
 #SBATCH --job-name=kid-maze-guessing-hmm
 #SBATCH --partition=mit_normal
 #SBATCH --account=mit_general
@@ -11,5 +12,9 @@
 #SBATCH --output=analysis/cluster/logs/%x_%j.out
 
 set -eo pipefail
+if [ "$#" -ne 2 ]; then
+  echo "Usage: sbatch analysis/cluster/guessing_hmm.slurm <variant> <stay_prior_strength>" >&2
+  exit 1
+fi
 source analysis/cluster/env.sh
-Rscript analysis/guessing_hmm.R
+Rscript analysis/guessing_hmm.R "$1" "$2"

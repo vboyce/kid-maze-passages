@@ -7,6 +7,8 @@
 #   Rscript analysis/fit_prereg_models.R list          # print the names of the goal B and C models
 #   Rscript analysis/fit_prereg_models.R list-d        # print the names of the goal D models
 #   Rscript analysis/fit_prereg_models.R list-x        # print the names of the exploratory models
+#                                                      # (x_lm_* models need
+#                                                      # data_clean/lm_model_data_<set>.csv)
 #   Rscript analysis/fit_prereg_models.R model <name>  # fit one full model (one cluster job)
 #
 # The full models are fit on Engaging, one job per model; see analysis/cluster/.
@@ -88,8 +90,13 @@ read_model_data <- function() {
     # z-score every predictor over the full data, so test fits and the goal D
     # age halves use the same scaling as the full goal C fits
     mutate(across(all_of(PREDICTOR_COLUMNS), \(x) as.vector(scale(x)), .names = "{.col}_z"),
-           story = factor(story, levels = c("dinosaurs", "whales")),
-           age_c = (age_months - mean_child_age_months) / 12,
+           age_c = (age_months - mean_child_age_months) / 12) |>
+    add_design_columns()
+}
+
+add_design_columns <- function(data) {
+  data |>
+    mutate(story = factor(story, levels = c("dinosaurs", "whales")),
            # -0.5 = read first, 0.5 = read second, so main effects are at the average order
            story_order_c = if_else(passage == 2, 0.5, -0.5),
            word_id = str_c(story, sentence, word_position, sep = "_"))
@@ -272,7 +279,40 @@ stopifnot(
             list(rt_scale = "linear_lognormal", predictability = "surprisal",
                  frequency = "zipf_frequency", length = "length"))
 )
-exploratory_model_names <- FULL_PREDICTORS_NAME
+
+# Exploratory: predictor sources. The full-predictors model with probability
+# dropped, unigram surprisal in place of frequency, the higher-order surprisal
+# residualized on unigram surprisal (so they're uncorrelated), and one
+# spillover term (the previous word's residualized higher-order surprisal).
+# One model per predictor set of analysis/make_lm_model_data.R: Pythia
+# contextual + unigram surprisal, or Pile 5-gram + unigram surprisal. Same rows
+# as model_data.csv, so LOO is comparable with the models above.
+LM_PREDICTOR_SETS <- c("pile", "pythia_70m", "pythia_410m", "pythia_1.4b")
+LM_PREDICTOR_COLUMNS <- c("context_surprisal_resid", "unigram_surprisal", "length",
+                          "prev_context_surprisal_resid", "word_in_story")
+lm_model_name <- function(predictor_set) str_c("x_lm_", predictor_set, "_linear_lognormal")
+lm_model_names <- lm_model_name(LM_PREDICTOR_SETS)
+lm_predictors_formula <- bf(
+  rt ~ log(eta),
+  eta ~ 1 + context_surprisal_resid_z + unigram_surprisal_z * length_z +
+    prev_context_surprisal_resid_z + word_in_story_z * story_order_c +
+    (1 + context_surprisal_resid_z + unigram_surprisal_z * length_z +
+       prev_context_surprisal_resid_z + word_in_story_z | child) +
+    (1 + story_order_c | word_id),
+  nl = TRUE
+)
+
+read_lm_model_data <- function(predictor_set) {
+  lm_model_data <- read_csv(here("data_clean", str_c("lm_model_data_", predictor_set, ".csv")),
+                            show_col_types = FALSE)
+  stopifnot(!anyNA(lm_model_data), all(lm_model_data$predictor_set == predictor_set),
+            all(LM_PREDICTOR_COLUMNS %in% names(lm_model_data)))
+  lm_model_data |>
+    mutate(across(all_of(LM_PREDICTOR_COLUMNS), \(x) as.vector(scale(x)), .names = "{.col}_z")) |>
+    add_design_columns()
+}
+
+exploratory_model_names <- c(FULL_PREDICTORS_NAME, lm_model_names)
 
 full_model_names <- c(GOAL_B_NAME, goal_c_specs$name)
 goal_d_model_names <- c(goal_d_half_specs$name, GOAL_D_AGE_NAME, GOAL_D_AGE_LINEAR_LOGNORMAL_NAME)
@@ -307,6 +347,12 @@ fit_one_full_model <- function(name, data) {
     fit_goal_d(name, data, set = "goal_d")
   } else if (name == FULL_PREDICTORS_NAME) {
     fit <- fit_model(name, full_predictors_formula, rt_scale = "linear_lognormal", data = data,
+                     set = "exploratory")
+    add_loo(fit)
+  } else if (name %in% lm_model_names) {
+    lm_data <- read_lm_model_data(LM_PREDICTOR_SETS[lm_model_names == name])
+    stopifnot(identical(lm_data$rt, data$rt), identical(lm_data$word_id, data$word_id))
+    fit <- fit_model(name, lm_predictors_formula, rt_scale = "linear_lognormal", data = lm_data,
                      set = "exploratory")
     add_loo(fit)
   } else {
