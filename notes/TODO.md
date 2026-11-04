@@ -1,6 +1,6 @@
 # TODO
 
-Expt-1 is running on CHS. This repo is frozen as the record of what ran, so nothing here has been changed. This list collects known issues for analysis and for expt-2. It was compiled on 2026-09-23 from a read-through of the repo; the numbers are file:line as of commit `33b8b27`.
+Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-as-run`; since then the repo has been reorganized into typed folders (2026-11-02), so some paths below are pre-reorg. This list collects known issues for analysis and for expt-2. It was compiled on 2026-09-23 from a read-through of the repo; the numbers are file:line as of commit `33b8b27`.
 
 **For expt-2:** start from the kid-maze demo in [jspsych-maze](https://github.com/vboyce/jspsych-maze) (`source/src/kid-maze-experiment.js`, `source/src/kid/`, `source/styles/kid.scss`). It is this experiment without consent/CHS, with the plugin and code fixes below already made, and with tests. Add back the CHS pieces (consent, exit survey, `build_chs.sh`) from here.
 
