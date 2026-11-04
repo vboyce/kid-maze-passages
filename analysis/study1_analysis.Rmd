@@ -990,6 +990,8 @@ Three exploratory looks at the errors, all on the non-repeat sessions, grouped b
 
 ```{r mashing-data}
 MIN_WORDS_FOR_SESSION <- 60
+# Shuffles for the per-word binomial test (defined here because its text cites it).
+N_SHUFFLES <- 1000
 # Shortest stretch of words the change-point split may leave on either side.
 MIN_SEGMENT_WORDS <- 20
 
@@ -1002,8 +1004,11 @@ status_words <- passage_words |>
             by = c("topic", "sentence", "word_position")) |>
   arrange(session, trial_index, word_position) |>
   mutate(word_order = row_number(), .by = session) |>
-  mutate(status = factor(status, levels = names(TRAJECTORY_STATUS_COLORS)))
-stopifnot(!anyNA(select(status_words, status, surprisal, length, zipf_frequency, correct, rt)),
+  mutate(word_in_story = row_number(), .by = c(session, passage)) |>
+  mutate(read_second = as.integer(passage == 2),
+         status = factor(status, levels = names(TRAJECTORY_STATUS_COLORS)))
+stopifnot(all(status_words$passage %in% 1:2),
+          !anyNA(select(status_words, status, surprisal, length, zipf_frequency, correct, rt)),
           !anyDuplicated(select(status_words, session, trial_index, word_position)))
 
 # Sessions with too few words for a per-session model or change point are left out.
@@ -1017,13 +1022,23 @@ MIN_RT_WORDS_FOR_MODEL <- 30
 no_rt_model_sessions <- mashing_words |>
   summarize(n_rt_words = sum(correct == 1 & rt >= MIN_RT & rt <= MAX_RT), .by = session) |>
   filter(n_rt_words < MIN_RT_WORDS_FOR_MODEL)
+
+# One child's model of log RT. Children speed up over the task, so it includes
+# position: word number within the story, separately for the story read first
+# and second. A child who only reached the first story (or a segment within
+# one story) gets the position slope without the second-story terms.
+SESSION_RT_PREDICTORS <- c("surprisal", "length", "zipf_frequency")
+fit_session_rt_model <- function(words) {
+  position_terms <- if (n_distinct(words$read_second) == 2) "word_in_story * read_second" else "word_in_story"
+  lm(reformulate(c(SESSION_RT_PREDICTORS, position_terms), response = "log(rt)"), data = words)
+}
 ```
 
 `r nrow(mashing_sessions)` sessions have at least `r MIN_WORDS_FOR_SESSION` scored words (`r str_flatten_comma(str_c(table(mashing_sessions$status), " ", names(table(mashing_sessions$status))))`). `r n_short <- n_distinct(status_words$session) - nrow(mashing_sessions); if (n_short == 0) "No non-repeat session with passage data has fewer." else str_c("The other ", n_short, " stopped very early and are left out.")`
 
 ### Are errors faster than expected?
 
-If a child is button mashing, their errors should come faster than they would take to read the word. If they read and then pick the wrong word, an error should take about as long as reading the word does. For each session, a linear model of log RT on surprisal, length, and frequency is fit to that child's correct selections between `r MIN_RT` and `r MAX_RT` ms. It gives the RT expected for every word, given how fast that child reads and how hard the word is. An error's residual is its log RT minus the expected log RT: 0 is as expected, and negative is faster (−0.69 is half the expected time).
+This compares each child's errors with their own correct selections, not with how long reading a word should take. An error that comes from reading and choosing wrong should take about as long as a correct selection, or longer if the choice was hard. An error from pressing before reading (a slip, or a stretch of mashing) should be faster. A child who mashes the whole session presses equally fast for correct selections and errors, so this comparison can't detect them; what it detects is children who mix reading with pressing without reading, since the unread presses make most of their errors. For each session, a linear model of log RT on surprisal, length, and frequency is fit to that child's correct selections between `r MIN_RT` and `r MAX_RT` ms. Since children speed up over the task, it also has word number within the story, with its own intercept and slope for the story read second (one child read the stories in one order, so this is word number × story order). It gives the RT expected for every word, given how fast that child reads, how far into the task they are, and how hard the word is. An error's residual is its log RT minus the expected log RT: 0 is as expected, and negative is faster (−0.69 is half the expected time).
 
 Errors under `r MIN_RT` ms are too fast to have been read and can't be put on a log scale, so they're counted separately. A session needs at least `r MIN_RT_WORDS_FOR_MODEL` correct selections in the RT range for its model; `r if (nrow(no_rt_model_sessions) == 0) "all have" else str_c(str_flatten_comma(str_c(no_rt_model_sessions$session, " (", no_rt_model_sessions$n_rt_words, ")")), " don't, and are left out of this part")`.
 
@@ -1033,8 +1048,7 @@ expected_rt_words <- mashing_words |>
   filter(!session %in% no_rt_model_sessions$session) |>
   nest(.by = c(session, status)) |>
   mutate(data = map(data, \(words) {
-    fit <- lm(log(rt) ~ surprisal + length + zipf_frequency,
-              data = filter(words, correct == 1, rt >= MIN_RT, rt <= MAX_RT))
+    fit <- fit_session_rt_model(filter(words, correct == 1, rt >= MIN_RT, rt <= MAX_RT))
     mutate(words, expected_log_rt = predict(fit, newdata = words))
   })) |>
   unnest(data) |>
@@ -1098,49 +1112,144 @@ expected_rt_words |>
 
 "Correct, after an error" is the first word after a mistake in the same sentence, to check whether children answer the next word faster or slower after a mistake. By construction, the residuals of correct words average close to 0 within each session.
 
-### Are errors spread evenly over children?
+The same comparison without a model: each child's plain mean RT for correct selections and for errors. All first selections up to `r MAX_RT` ms are included, even those under `r MIN_RT` ms, since very fast presses are what mashing looks like. Children who mash the whole session would sit on the line at fast RTs.
 
-If every child had the same chance of an error on a given word (different words can differ), the errors on each word would be binomial, and how the errors are spread over children would depend only on which words each child read. The test keeps each word's error count fixed, and shuffles which of the sessions that read the word made those errors. This is the null: children differ only in which words they read. If the observed per-session error rates are more spread out than the shuffled ones, errors are concentrated in some children beyond word difficulty (overdispersion).
+```{r error-vs-correct-mean-rt}
+session_mean_rt <- status_words |>
+  filter(rt <= MAX_RT) |>
+  mutate(selection = if_else(correct == 1, "correct", "error")) |>
+  summarize(mean_rt = mean(rt), .by = c(session, status, selection)) |>
+  pivot_wider(names_from = selection, values_from = mean_rt)
+# sessions with no errors have nothing to plot
+no_error_sessions <- session_mean_rt |> filter(is.na(error))
+# A session with no correct selection up to MAX_RT should be one of those
+# too slow for the RT model (s094 reads every word in over 5 s).
+no_correct_rt_sessions <- session_mean_rt |> filter(!is.na(error), is.na(correct))
+stopifnot(all(no_correct_rt_sessions$session %in% no_rt_model_sessions$session))
+session_mean_rt_with_errors <- session_mean_rt |> filter(!is.na(error), !is.na(correct))
 
-The statistic is the variance across sessions of the per-session error rate. It's computed for all the non-repeat sessions, and for the kept sessions alone (so the low-accuracy children aren't the whole story).
+ggplot(session_mean_rt_with_errors, aes(x = correct, y = error, color = status, shape = status)) +
+  geom_abline(color = "grey60") +
+  geom_point(size = 2.5, alpha = 0.8) +
+  scale_x_log10(breaks = scales::breaks_log(n = 8)) +
+  scale_y_log10(breaks = scales::breaks_log(n = 8)) +
+  scale_color_manual(values = TRAJECTORY_STATUS_COLORS) +
+  scale_shape_manual(values = TRAJECTORY_STATUS_SHAPES) +
+  labs(x = "Correct selections: mean RT (ms, log scale)", y = "Errors: mean RT (ms, log scale)",
+       color = NULL, shape = NULL,
+       title = "Mean RT of correct selections and errors per session",
+       subtitle = str_c(nrow(session_mean_rt_with_errors), " non-repeat sessions; first selections up to ",
+                        MAX_RT, " ms.\nLeft out: ", nrow(no_error_sessions), " with no errors",
+                        if (nrow(no_correct_rt_sessions) > 0)
+                          str_c(", and ", str_flatten_comma(no_correct_rt_sessions$session),
+                                " (no correct selection up to ", MAX_RT, " ms)"),
+                        ".\nPoints below the line made faster errors than correct selections.")) +
+  theme(legend.position = "top")
+```
 
-```{r error-overdispersion}
-N_SHUFFLES <- 1000
-set.seed(20261102)
+### Are errors on each word binomial?
 
-# Variance across sessions of the error rate, after shuffling errors among
-# the sessions that read each word (or not, for the observed value).
-error_rate_variance <- function(words, shuffle) {
-  words |>
-    mutate(error = if (shuffle) sample(1 - correct) else 1 - correct,
-           .by = c(topic, sentence, word_position)) |>
-    summarize(error_rate = mean(error), .by = session) |>
-    pull(error_rate) |>
-    var()
+If children's errors are independent of each other and of which word it is, each word's error count is just the sum of independent chances, one per child who read it, at that child's own error rate. The test keeps each child's errors and shuffles them over the words that child read, `r N_SHUFFLES` times. This is that null: it keeps how error-prone each child is and which words they reached, and removes anything about the words. Two questions:
+
+* Overdispersion: are the per-word error rates more spread out than the null gives (some words systematically harder)?
+* The tail: are the high-error words beyond what the null gives by chance? Each word gets its own shuffle p-value (how often a shuffle gives it at least as many errors).
+
+It's run on the kept sessions, and on all non-repeat sessions.
+
+```{r word-binomial}
+set.seed(20261104)
+WORD_P_THRESHOLD <- 0.01
+
+# Per-word error counts: observed, and a matrix (words x shuffles) of counts
+# after shuffling each session's errors over the words that session read.
+word_error_shuffles <- function(words) {
+  words <- words |> mutate(word_id = cur_group_id(), .by = c(topic, sentence, word_position))
+  n_words <- max(words$word_id)
+  is_error <- words$correct == 0
+  rows_by_session <- split(seq_len(nrow(words)), words$session)
+  null_counts <- replicate(N_SHUFFLES, {
+    shuffled <- is_error
+    for (rows in rows_by_session) shuffled[rows] <- is_error[rows[sample.int(length(rows))]]
+    tabulate(words$word_id[shuffled], nbins = n_words)
+  })
+  word_info <- words |>
+    summarize(readers = n(), errors = sum(correct == 0),
+              .by = c(word_id, topic, sentence, word_position, word, distractor)) |>
+    arrange(word_id)
+  stopifnot(nrow(word_info) == n_words, all(word_info$word_id == seq_len(n_words)),
+            all(colSums(null_counts) == sum(is_error)))
+  list(word_info = word_info, null_counts = null_counts)
 }
 
-overdispersion_test <- function(words, sample_label) {
-  null_variances <- map_dbl(seq_len(N_SHUFFLES), \(i) error_rate_variance(words, shuffle = TRUE))
-  tibble(sample = sample_label,
-         sessions = n_distinct(words$session),
-         observed_variance = error_rate_variance(words, shuffle = FALSE),
-         null_mean = mean(null_variances), null_max = max(null_variances),
-         ratio = observed_variance / null_mean,
-         p_shuffle = (1 + sum(null_variances >= observed_variance)) / (N_SHUFFLES + 1),
-         null_variances = list(null_variances))
+word_binomial_test <- function(words, sample_label) {
+  shuffles <- word_error_shuffles(words)
+  readers <- shuffles$word_info$readers
+  null_rate_variances <- apply(shuffles$null_counts / readers, 2, var)
+  observed_rate_variance <- var(shuffles$word_info$errors / readers)
+  word_results <- shuffles$word_info |>
+    mutate(expected_errors = rowMeans(shuffles$null_counts),
+           p_word = (1 + rowSums(shuffles$null_counts >= errors)) / (N_SHUFFLES + 1),
+           sample = sample_label)
+  # Sorted per-word error rates in each shuffle, for the rank plot.
+  null_sorted_rates <- apply(shuffles$null_counts / readers, 2, sort, decreasing = TRUE)
+  list(
+    summary = tibble(sample = sample_label, sessions = n_distinct(words$session), words = nrow(word_results),
+                     observed_variance = observed_rate_variance,
+                     null_mean = mean(null_rate_variances), null_max = max(null_rate_variances),
+                     ratio = observed_rate_variance / mean(null_rate_variances),
+                     p_shuffle = (1 + sum(null_rate_variances >= observed_rate_variance)) / (N_SHUFFLES + 1),
+                     words_past_threshold = sum(word_results$p_word < WORD_P_THRESHOLD),
+                     expected_by_chance = WORD_P_THRESHOLD * nrow(word_results)),
+    words = word_results,
+    ranks = tibble(sample = sample_label, rank = seq_len(nrow(word_results)),
+                   observed = sort(word_results$errors / readers, decreasing = TRUE),
+                   null_mean = rowMeans(null_sorted_rates),
+                   null_low = apply(null_sorted_rates, 1, quantile, 0.025),
+                   null_high = apply(null_sorted_rates, 1, quantile, 0.975))
+  )
 }
 
-overdispersion <- bind_rows(
-  overdispersion_test(status_words, "all non-repeat sessions"),
-  overdispersion_test(filter(status_words, status == "kept"), "kept sessions")
+word_binomial <- list(
+  word_binomial_test(filter(status_words, status == "kept"), "kept sessions"),
+  word_binomial_test(status_words, "all non-repeat sessions")
 )
 
-overdispersion |>
-  select(-null_variances) |>
+map(word_binomial, "summary") |>
+  list_rbind() |>
   mutate(across(c(observed_variance, null_mean, null_max), \(x) signif(x, 3)),
          ratio = round(ratio, 1)) |>
-  knitr::kable(caption = str_c("Variance of per-session error rates, observed vs. ", N_SHUFFLES,
-                               " shuffles of errors within each word. ratio = observed / mean of shuffles."))
+  knitr::kable(caption = str_c("Variance of per-word error rates, observed vs. ", N_SHUFFLES,
+                               " shuffles of each child's errors over their words (ratio = observed / mean of ",
+                               "shuffles), and how many words have more errors than the shuffles at p < ",
+                               WORD_P_THRESHOLD, " (expected by chance = ", WORD_P_THRESHOLD, " x words)."))
+```
+
+Each word's error rate, sorted from highest to lowest, against the same sorted rates from the shuffles (line: mean; band: middle 95% at each rank). Where the observed curve leaves the band, that part of the distribution isn't chance: above it at the left are words with more errors than independence gives; below it at the right are words with fewer.
+
+```{r word-binomial-ranks}
+map(word_binomial, "ranks") |>
+  list_rbind() |>
+  ggplot(aes(x = rank)) +
+  geom_ribbon(aes(ymin = null_low, ymax = null_high), fill = "grey80") +
+  geom_line(aes(y = null_mean), color = "grey40") +
+  geom_point(aes(y = observed), color = SERIES_COLOR, size = 0.8) +
+  facet_wrap(~ sample) +
+  labs(x = "Word rank (most errors first)", y = "Error rate",
+       title = "Per-word error rates, sorted, vs. errors independent of the word")
+```
+
+The words with the most errors beyond the null, in the kept sessions:
+
+```{r word-binomial-top}
+word_binomial[[1]]$words |>
+  filter(p_word < WORD_P_THRESHOLD) |>
+  left_join(word_contexts, by = c("topic", "sentence", "word_position")) |>
+  arrange(p_word, desc(errors - expected_errors)) |>
+  transmute(topic, word, distractor, context, readers, errors,
+            expected_errors = round(expected_errors, 1), p_word = round(p_word, 4)) |>
+  head(25) |>
+  knitr::kable(caption = str_c("Up to 25 words with p < ", WORD_P_THRESHOLD, " (smallest possible p is ",
+                               round(1 / (N_SHUFFLES + 1), 4), ")."))
 ```
 
 ### Do some children switch partway through?
@@ -1266,7 +1375,7 @@ mashing_words |>
 
 ### Do predictor slopes differ by accuracy?
 
-Do children who make more errors read differently, e.g. adapting how much they slow for hard words (see Yi Ting's draft, psyarxiv p3z69_v2)? This is a quick version, without a mixed model. For each session it takes the per-session model from the error-RT analysis above (log RT on surprisal, length and frequency, fit to correct selections in the RT range), and compares the slopes across accuracy buckets. Slopes are in log RT per bit, per character and per Zipf unit; ×100 is roughly % change in RT.
+Do children who make more errors read differently, e.g. adapting how much they slow for hard words (see Yi Ting's draft, psyarxiv p3z69_v2)? This is a quick version, without a mixed model. For each session it takes the per-session model from the error-RT analysis above (log RT on surprisal, length and frequency, plus word number within the story × story order, fit to correct selections in the RT range), and compares the slopes across accuracy buckets. Slopes are in log RT per bit, per character and per Zipf unit; ×100 is roughly % change in RT.
 
 Two cautions. The low-accuracy buckets are mostly excluded from the analysis sample, and their correct words are a selected subset. And a child who is mashing for part of the session still gets about half of those words right by chance, at RTs unrelated to the word, which pulls every slope toward 0. So flatter slopes at low accuracy may just mean mashing, not a different reading strategy.
 
@@ -1277,11 +1386,10 @@ per_session_slopes <- mashing_words |>
   filter(!session %in% no_rt_model_sessions$session,
          correct == 1, rt >= MIN_RT, rt <= MAX_RT) |>
   nest(.by = session) |>
-  mutate(coefs = map(data, \(words) broom::tidy(lm(log(rt) ~ surprisal + length + zipf_frequency,
-                                                    data = words)))) |>
+  mutate(coefs = map(data, \(words) broom::tidy(fit_session_rt_model(words)))) |>
   select(session, coefs) |>
   unnest(coefs) |>
-  filter(term != "(Intercept)") |>
+  filter(term %in% SESSION_RT_PREDICTORS) |>
   left_join(session_accuracy |> select(session, accuracy), by = "session") |>
   left_join(trajectory_status, by = "session") |>
   mutate(bucket = factor(case_when(accuracy >= 0.8 ~ ACCURACY_BUCKETS[1],
@@ -1337,11 +1445,10 @@ slopes_without_mashing <- kept_segment_words |>
   filter(!session %in% no_rt_model_sessions$session,
          correct == 1, rt >= MIN_RT, rt <= MAX_RT) |>
   nest(.by = session) |>
-  mutate(coefs = map(data, \(words) broom::tidy(lm(log(rt) ~ surprisal + length + zipf_frequency,
-                                                    data = words)))) |>
+  mutate(coefs = map(data, \(words) broom::tidy(fit_session_rt_model(words)))) |>
   select(session, coefs) |>
   unnest(coefs) |>
-  filter(term != "(Intercept)")
+  filter(term %in% SESSION_RT_PREDICTORS)
 stopifnot(setequal(slopes_without_mashing$session, per_session_slopes$session))
 
 per_session_slopes |>
