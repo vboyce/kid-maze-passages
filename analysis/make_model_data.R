@@ -1,6 +1,7 @@
 # Writes data_clean/model_data.csv: one row per word that the pre-registered
 # RT models use (see analysis/docs/prereg_plan.md), with the word's predictors on
-# both the linear and the log scale.
+# both the linear and the log scale. Also the word's position in its story and
+# the previous word's predictors, for the exploratory spillover model.
 #
 # The rows are the RT words of analysis/study1_analysis.Rmd: the analysis
 # sessions, correct first selections, RT 100-5000 ms, first word of each
@@ -19,6 +20,16 @@ sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
 maze <- read_csv(here("data_clean", "maze.csv"), show_col_types = FALSE)
 word_predictors <- read_csv(here("data_clean", "word_predictors.csv"), show_col_types = FALSE)
 
+# Each word's position in its story, and the previous word's predictors
+# (spillover). The first word of each sentence is not an RT word, so for every
+# RT word the previous word is the one before it in the same sentence.
+story_words <- word_predictors |>
+  arrange(topic, sentence, word_position) |>
+  mutate(word_in_story = row_number(),
+         prev_word = lag(word),
+         across(c(surprisal, zipf_frequency, length), lag, .names = "prev_{.col}"),
+         .by = topic)
+
 passage_words <- maze |> filter(!is_practice)
 session_accuracy <- compute_session_accuracy(passage_words)
 exclusion_flags <- compute_exclusion_flags(sessions, session_accuracy)
@@ -28,8 +39,9 @@ rt_words <- select_analysis_words(passage_words, analysis_sessions) |>
 
 model_data <- rt_words |>
   select(session, passage, topic, sentence, word_position, word, rt) |>
-  left_join(word_predictors |> select(topic, sentence, word_position, predictor_word = word,
-                                      length, zipf_frequency, surprisal),
+  left_join(story_words |> select(topic, sentence, word_position, predictor_word = word,
+                                  length, zipf_frequency, surprisal, word_in_story, prev_word,
+                                  prev_surprisal, prev_zipf_frequency, prev_length),
             by = c("topic", "sentence", "word_position")) |>
   left_join(sessions |> select(session, child, age_months), by = "session") |>
   mutate(
@@ -41,7 +53,8 @@ model_data <- rt_words |>
   ) |>
   select(child, session, age_months, age_half, story = topic, passage, sentence, word_position,
          word, rt, surprisal, probability, zipf_frequency, frequency_per_billion,
-         length, log_length)
+         length, log_length, word_in_story, prev_word, prev_surprisal, prev_zipf_frequency,
+         prev_length)
 
 # Checks on the output. Every row must be a word the RT analyses use, with
 # all its predictors; any surprise here should stop the script.
@@ -61,7 +74,15 @@ stopifnot(
   setequal(unique(model_data$story), c("dinosaurs", "whales")),
   all(model_data$probability > 0 & model_data$probability <= 1),
   all(model_data$frequency_per_billion > 0),
-  all(model_data$length >= 1)
+  all(model_data$length >= 1),
+  # the previous word is the one before it in the same sentence
+  identical(model_data$prev_word,
+            word_predictors$word[match(paste(model_data$story, model_data$sentence, model_data$word_position - 1),
+                                       paste(word_predictors$topic, word_predictors$sentence,
+                                             word_predictors$word_position))]),
+  all(model_data$passage %in% c(1, 2)),
+  # each child read each story in one position
+  nrow(distinct(model_data, child, story, passage)) == nrow(distinct(model_data, child, story))
 )
 
 write_csv(model_data, here("data_clean", "model_data.csv"))

@@ -6,6 +6,7 @@
 #                                                      # timing and LOO memory checks
 #   Rscript analysis/fit_prereg_models.R list          # print the names of the goal B and C models
 #   Rscript analysis/fit_prereg_models.R list-d        # print the names of the goal D models
+#   Rscript analysis/fit_prereg_models.R list-x        # print the names of the exploratory models
 #   Rscript analysis/fit_prereg_models.R model <name>  # fit one full model (one cluster job)
 #
 # The full models are fit on Engaging, one job per model; see analysis/cluster/.
@@ -45,7 +46,8 @@ WARMUP <- 4000
 THREADS_PER_CHAIN <- 4  # 4 chains x 4 threads = 16 cores
 
 PREDICTOR_COLUMNS <- c("surprisal", "probability", "zipf_frequency", "frequency_per_billion",
-                       "length", "log_length")
+                       "length", "log_length", "word_in_story", "prev_surprisal",
+                       "prev_zipf_frequency", "prev_length")
 
 # Priors (prereg_plan.md, F4). Lognormal: Haller et al. (2026) Table 5, except
 # that the intercept is centered on log(1100 ms) instead of log(400 ms).
@@ -87,7 +89,10 @@ read_model_data <- function() {
     # age halves use the same scaling as the full goal C fits
     mutate(across(all_of(PREDICTOR_COLUMNS), \(x) as.vector(scale(x)), .names = "{.col}_z"),
            story = factor(story, levels = c("dinosaurs", "whales")),
-           age_c = (age_months - mean_child_age_months) / 12)
+           age_c = (age_months - mean_child_age_months) / 12,
+           # -0.5 = read first, 0.5 = read second, so main effects are at the average order
+           story_order_c = if_else(passage == 2, 0.5, -0.5),
+           word_id = str_c(story, sentence, word_position, sep = "_"))
 }
 
 # Goal B: Haller et al. (2026) Eq. 5, with the two stories as the two "sessions".
@@ -238,6 +243,37 @@ goal_d_age_linear_lognormal_formula <- bf(
   nl = TRUE
 )
 
+# Exploratory, not pre-registered (2026-11-04): the best goal C model by LOO
+# (linear-lognormal RT; log predictability, log frequency, linear length) with
+# everything from the exploratory by-word checks added at once: linear
+# probability on top of surprisal, frequency x length, one-word spillover (the
+# previous word's surprisal and frequency x length, as in the by-word GAM), and
+# word position in the story x story order (children speed up over the task).
+# Maximal random effects: by child, every term that varies within a child
+# (story order doesn't: each child read the stories in one order); by word, an
+# intercept and story order (each word was read first by some children and
+# second by others). Saved to analysis/models/exploratory/, with LOO, so it
+# can be compared with the goal C models (same rows).
+FULL_PREDICTORS_NAME <- "x_full_predictors_linear_lognormal"
+FULL_PREDICTORS_BASE_NAME <- "c_rt-linear_lognormal_pred-log_freq-log_len-linear"
+full_predictors_formula <- bf(
+  rt ~ log(eta),
+  eta ~ 1 + surprisal_z + probability_z + zipf_frequency_z * length_z +
+    prev_surprisal_z + prev_zipf_frequency_z * prev_length_z + word_in_story_z * story_order_c +
+    (1 + surprisal_z + probability_z + zipf_frequency_z * length_z +
+       prev_surprisal_z + prev_zipf_frequency_z * prev_length_z + word_in_story_z | child) +
+    (1 + story_order_c | word_id),
+  nl = TRUE
+)
+# The base must be the linear-lognormal version of those predictor scales.
+stopifnot(
+  identical(goal_c_specs |> filter(name == FULL_PREDICTORS_BASE_NAME) |>
+              select(rt_scale, predictability, frequency, length) |> as.list(),
+            list(rt_scale = "linear_lognormal", predictability = "surprisal",
+                 frequency = "zipf_frequency", length = "length"))
+)
+exploratory_model_names <- FULL_PREDICTORS_NAME
+
 full_model_names <- c(GOAL_B_NAME, goal_c_specs$name)
 goal_d_model_names <- c(goal_d_half_specs$name, GOAL_D_AGE_NAME, GOAL_D_AGE_LINEAR_LOGNORMAL_NAME)
 
@@ -269,9 +305,13 @@ fit_one_full_model <- function(name, data) {
     add_loo(fit)
   } else if (name %in% goal_d_model_names) {
     fit_goal_d(name, data, set = "goal_d")
+  } else if (name == FULL_PREDICTORS_NAME) {
+    fit <- fit_model(name, full_predictors_formula, rt_scale = "linear_lognormal", data = data,
+                     set = "exploratory")
+    add_loo(fit)
   } else {
     stop("Unknown model '", name, "'. Valid names:\n",
-         str_flatten(c(full_model_names, goal_d_model_names), "\n"))
+         str_flatten(c(full_model_names, goal_d_model_names, exploratory_model_names), "\n"))
   }
 }
 
@@ -299,6 +339,10 @@ main <- function(which, model_name = NULL) {
     writeLines(goal_d_model_names)
     return(invisible())
   }
+  if (which == "list-x") {
+    writeLines(exploratory_model_names)
+    return(invisible())
+  }
   model_data <- read_model_data()
   if (which == "test") {
     set.seed(TEST_SEED)
@@ -320,12 +364,12 @@ main <- function(which, model_name = NULL) {
     message("Full data: ", nrow(model_data), " words from ", n_distinct(model_data$child), " children")
     fit_one_full_model(model_name, model_data)
   } else {
-    stop("Unknown argument '", which, "'; use test, list, list-d, or model <name>.")
+    stop("Unknown argument '", which, "'; use test, list, list-d, list-x, or model <name>.")
   }
 }
 
 args <- commandArgs(trailingOnly = TRUE)
-usage <- "Usage: Rscript analysis/fit_prereg_models.R test | list | list-d | model <name>"
+usage <- "Usage: Rscript analysis/fit_prereg_models.R test | list | list-d | list-x | model <name>"
 if (length(args) == 0 || length(args) > 2) stop(usage)
 if ((args[1] == "model") != (length(args) == 2)) stop(usage)
 main(args[1], model_name = if (length(args) == 2) args[2] else NULL)
