@@ -155,15 +155,16 @@ linear_lognormal_init <- function(formula, data) {
   \() list(b_eta = c(1000, rep(0, length(eta_columns) - 1)))
 }
 
-fit_model <- function(name, formula, rt_scale, data, set) {
+# prior: the RT scale's priors (above) unless given.
+fit_model <- function(name, formula, rt_scale, data, set, prior = NULL) {
   dir.create(here("analysis", "models", set), recursive = TRUE, showWarnings = FALSE)
   start <- Sys.time()
   fit <- brm(
     formula, data = data,
     family = switch(rt_scale, linear = gaussian(), log = lognormal(), linear_lognormal = lognormal(),
                     stop("Unknown rt_scale '", rt_scale, "'")),
-    prior = switch(rt_scale, linear = GAUSSIAN_PRIORS, log = LOGNORMAL_PRIORS,
-                   linear_lognormal = LINEAR_LOGNORMAL_PRIORS),
+    prior = if (!is.null(prior)) prior else switch(rt_scale, linear = GAUSSIAN_PRIORS, log = LOGNORMAL_PRIORS,
+                                                   linear_lognormal = LINEAR_LOGNORMAL_PRIORS),
     # Linear-lognormal: eta must be positive for every word, since the likelihood
     # takes log(eta). brms's random inits (coefficients in -2 to 2) usually
     # aren't, so start the intercept at 1000 ms and every other eta coefficient
@@ -312,7 +313,36 @@ read_lm_model_data <- function(predictor_set) {
     add_design_columns()
 }
 
-exploratory_model_names <- c(FULL_PREDICTORS_NAME, lm_model_names)
+# Exploratory, not pre-registered (2026-11-06): goal B, linear-lognormal, with
+# two problems of the pre-registered goal B model fixed (analysis/docs/TODO.md,
+# goal B). The child-level part is goal B's: an intercept and three slopes per
+# story, all in one covariance matrix, so the story-to-story correlations are
+# still the reliabilities.
+#   - Linear-lognormal (median RT in ms linear in the predictors), the RT scale
+#     of the best goal C model, so the child effects are in ms.
+#   - Story-specific population slopes, as in Haller et al.'s Eq. 5. Goal B
+#     shares them across stories, so a story's mean slope difference goes into
+#     the child effects.
+#   - Story order (read first or second), within each story, on the intercept
+#     and on each slope. The story read second is much faster, and which story
+#     that is varies by child, which lowers the intercept reliability.
+# The correlation prior is goal B's LKJ(2), not the LKJ(1) of the other
+# linear-lognormal models, since it shapes the reliabilities.
+GOAL_B_FIXED_NAME <- "x_b_task_slopes_order_linear_lognormal"
+goal_b_fixed_formula <- bf(
+  rt ~ log(eta),
+  eta ~ 1 + story * story_order_c * (length_z + zipf_frequency_z + surprisal_z) +
+    (0 + story + story:length_z + story:zipf_frequency_z + story:surprisal_z | child),
+  nl = TRUE
+)
+GOAL_B_FIXED_PRIORS <- c(
+  LINEAR_LOGNORMAL_PRIORS[LINEAR_LOGNORMAL_PRIORS$class != "cor", ],
+  prior(lkj(2), class = cor)
+)
+stopifnot(sum(GOAL_B_FIXED_PRIORS$class == "cor") == 1,
+          nrow(GOAL_B_FIXED_PRIORS) == nrow(LINEAR_LOGNORMAL_PRIORS))
+
+exploratory_model_names <- c(FULL_PREDICTORS_NAME, lm_model_names, GOAL_B_FIXED_NAME)
 
 full_model_names <- c(GOAL_B_NAME, goal_c_specs$name)
 goal_d_model_names <- c(goal_d_half_specs$name, GOAL_D_AGE_NAME, GOAL_D_AGE_LINEAR_LOGNORMAL_NAME)
@@ -355,6 +385,9 @@ fit_one_full_model <- function(name, data) {
     fit <- fit_model(name, lm_predictors_formula, rt_scale = "linear_lognormal", data = lm_data,
                      set = "exploratory")
     add_loo(fit)
+  } else if (name == GOAL_B_FIXED_NAME) {
+    fit_model(name, goal_b_fixed_formula, rt_scale = "linear_lognormal", data = data, set = "exploratory",
+              prior = GOAL_B_FIXED_PRIORS)
   } else {
     stop("Unknown model '", name, "'. Valid names:\n",
          str_flatten(c(full_model_names, goal_d_model_names, exploratory_model_names), "\n"))
