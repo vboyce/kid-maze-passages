@@ -1489,6 +1489,109 @@ finished_segments |>
         plot.title.position = "plot")
 ```
 
+#### Reading and guessing states (hidden Markov model)
+
+The change points above use accuracy only and put hard cuts between segments. A second, quicker look fits each finished session with a hidden Markov model (`analysis/guessing_hmm.R`, run on Engaging) with two states that the child moves between word by word:
+
+* **reading**: accuracy above chance, lower on words that other children found hard; log RT normal, with a mean that changes over each story (children speed up);
+* **guessing**: accuracy 0.5; log RT normal with its own mean and SD, the mean faster than reading at the start of a story.
+
+Each session is fit on its own by maximum likelihood (no pooling across children), from 10 random starts, and also with the reading state alone. BIC decides whether the session has any guessing. A guessing episode lasts at least 5 words.
+
+Earlier versions showed why the constraints are there. With no speed constraint (v1), the "guessing" state in most kept sessions was slow errors on hard words. With no minimum episode (v3, v4), the guessing state could collapse onto a single word with an RT SD near 0, where the likelihood has no maximum. In v3 one session's guessing state instead had a log-RT SD of about 27,000: a flat catch-all for a few outlying RTs. Two versions with the 5-word minimum are shown here, which differ only in how strongly long episodes are favored: v5 (no preference) and v6 (a Beta(20, 1) penalty on both stay probabilities, which favors longer episodes).
+
+```{r guessing-hmm-fits}
+GUESSING_HMM_VARIANTS <- c(v5 = "v5_difficulty_min_run", v6 = "v6_difficulty_min_run_stay_20")
+LOW_ACCURACY_STATUS <- str_c("excluded: accuracy under ", ACCURACY_THRESHOLD)
+hmm_fits <- imap(GUESSING_HMM_VARIANTS, \(variant, label) {
+  read_csv(here("analysis", "models", str_c("guessing_hmm_", variant), "session_fits.csv"),
+           show_col_types = FALSE) |>
+    mutate(variant = label)
+}) |>
+  list_rbind() |>
+  mutate(status = case_match(status, "kept" ~ "kept", "low accuracy" ~ LOW_ACCURACY_STATUS))
+# One fit per finished session and variant, for the same sessions as the change points.
+stopifnot(!anyNA(hmm_fits$status),
+          all(count(hmm_fits, variant)$n == nrow(session_patterns)),
+          all(map_lgl(split(hmm_fits$session, hmm_fits$variant), \(s) setequal(s, session_patterns$session))),
+          !anyNA(select(hmm_fits, has_guessing, guess_rt, guess_log_rt_sd, read_rt_story_start, read_log_rt_sd)))
+
+# Guessing types (cited in the text below; assigned in the next chunk).
+AT_SPEED_BOUND_RATIO <- 0.95
+max_read_log_rt_sd <- max(hmm_fits$read_log_rt_sd)
+```
+
+Not every "guessing" state is guessing. A state that fits better than reading alone can also be a stretch of slower, more variable reading. Each session with a guessing state gets a type from the state's median RT and log-RT SD:
+
+* **at the speed bound**: guessing RT is at least `r 100 * AT_SPEED_BOUND_RATIO`% of the reading RT at the start of a story, so the speed constraint is (almost) binding: a more variable state at reading speed, not guessing;
+* **mashing-like**: guessing RT under `r MASHING_RT` ms (the mashing cutoff of the change-point segments) and an SD no wider than the widest reading state (`r round(max_read_log_rt_sd, 2)`, over all sessions and both versions);
+* **fast but wide**: under `r MASHING_RT` ms, wider than any reading state;
+* **slow**: `r MASHING_RT` ms or more: careless or variable stretches, not mashing.
+
+The cutoffs are descriptive, chosen after looking at these fits, like the segment modes above.
+
+```{r guessing-hmm-types-setup}
+GUESSING_TYPES <- c("no guessing", "mashing-like", "fast but wide", "slow", "at the speed bound")
+GUESSING_TYPE_COLORS <- setNames(c("grey70", "#d6455d", "#eb6834", "#e3a72f", SERIES_COLOR), GUESSING_TYPES)
+hmm_fits <- hmm_fits |>
+  mutate(guessing_type = factor(case_when(
+    !has_guessing ~ "no guessing",
+    guess_rt >= AT_SPEED_BOUND_RATIO * read_rt_story_start ~ "at the speed bound",
+    guess_rt < MASHING_RT & guess_log_rt_sd <= max_read_log_rt_sd ~ "mashing-like",
+    guess_rt < MASHING_RT ~ "fast but wide",
+    TRUE ~ "slow"
+  ), levels = GUESSING_TYPES))
+stopifnot(!anyNA(hmm_fits$guessing_type))
+
+# Whether each session has any guessing, in each version (cited in the text below).
+hmm_agreement <- hmm_fits |>
+  select(session, variant, has_guessing) |>
+  pivot_wider(names_from = variant, values_from = has_guessing)
+stopifnot(nrow(hmm_agreement) == nrow(session_patterns),
+          # the text says s034 (v3's flat catch-all) has no guessing in either version
+          !any(hmm_fits$has_guessing[hmm_fits$session == "s034"]))
+```
+
+```{r guessing-hmm-types, fig.width = 10, fig.height = 4.5}
+hmm_fits |>
+  filter(has_guessing) |>
+  ggplot(aes(x = guess_rt, y = guess_log_rt_sd, color = guessing_type, shape = status)) +
+  geom_vline(xintercept = MASHING_RT, color = "grey70") +
+  geom_hline(yintercept = max_read_log_rt_sd, color = "grey70", linetype = "dashed") +
+  geom_point(size = 2, alpha = 0.8) +
+  facet_wrap(~ variant, labeller = as_labeller(\(v) str_c(v, ": ", GUESSING_HMM_VARIANTS[v]))) +
+  scale_x_log10(breaks = c(200, 300, 500, 700, 1000, 1500, 2000)) +
+  scale_color_manual(values = GUESSING_TYPE_COLORS, drop = TRUE) +
+  scale_shape_manual(values = TRAJECTORY_STATUS_SHAPES) +
+  labs(x = "Guessing-state median RT (ms, log scale)", y = "Guessing-state log-RT SD", color = NULL, shape = NULL,
+       title = "The guessing state of every session that has one",
+       subtitle = str_c("Solid line: ", MASHING_RT, " ms. Dashed: the widest reading state (log-RT SD ",
+                        round(max_read_log_rt_sd, 2), ").")) +
+  theme(legend.position = "top", legend.box = "vertical", plot.title.position = "plot")
+
+hmm_fits |>
+  count(variant, status, guessing_type) |>
+  pivot_wider(names_from = guessing_type, values_from = n, values_fill = 0, names_sort = TRUE) |>
+  arrange(variant, status) |>
+  knitr::kable(caption = "Sessions by guessing type")
+```
+
+Sessions at the speed bound: `r str_flatten_comma(str_c(hmm_fits$session[hmm_fits$guessing_type == "at the speed bound"], " (", hmm_fits$variant[hmm_fits$guessing_type == "at the speed bound"], ")"))`.
+
+No guessing state is the flat catch-all of v3 any more: the widest is a log-RT SD of `r round(max(hmm_fits$guess_log_rt_sd[hmm_fits$has_guessing]), 2)`. The session from v3 with the SD of about 27,000 (s034) has no guessing in either version. The minimum episode is what fixed it, so no cap on the SD is needed.
+
+The two versions agree on whether a session has any guessing for `r sum(hmm_agreement$v5 == hmm_agreement$v6)` of `r nrow(hmm_agreement)` sessions. v6 is also fit more reliably: in more sessions, all 10 starts reach the same best two-state fit.
+
+```{r guessing-hmm-stability}
+hmm_fits |>
+  summarize(sessions = n(), all_10_starts = sum(n_starts_at_best_two_state == 10),
+            only_1_start = sum(n_starts_at_best_two_state == 1),
+            median_starts = median(n_starts_at_best_two_state), .by = variant) |>
+  knitr::kable(caption = "Random starts (of 10) that reach the best two-state fit, per session")
+```
+
+Not done yet: checking that the model recovers guessing stretches from simulated data; a pooled version, so children with little guessing don't get their guessing parameters from a few words; and comparing the states with the change-point segments above.
+
 ### Do predictor slopes differ by accuracy?
 
 Do children who make more errors read differently, e.g. adapting how much they slow for hard words (see Yi Ting's draft, psyarxiv p3z69_v2)? This is a quick version, without a mixed model. For each session it takes the per-session model from the error-RT analysis above (log RT on surprisal, length and frequency, plus word number within the story × story order, fit to correct selections in the RT range), and compares the slopes across accuracy buckets. Slopes are in log RT per bit, per character and per Zipf unit; ×100 is roughly % change in RT.
