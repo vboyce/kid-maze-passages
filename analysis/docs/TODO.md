@@ -2,21 +2,27 @@
 
 The master todo for kid-maze is in Obsidian: `~/notes/claude/Kid-maze todo.md`. It covers priorities, the lab-meeting feedback, expt 2 and the reading list. This file holds the technical detail for analysis items (file names, numbers, how to run them); the Obsidian todo points here for that detail.
 
-## Start here next session (written 10-30-2026)
+## Start here next session (written 11-05-2026)
 
 1. All pre-registered goal B–D models are fit and reported: `prereg_models.Rmd` (B, C) and `prereg_goal_d.Rmd` (D). Results and convergence are in `analysis/docs/prereg_plan.md`, Progress.
-2. **Work from 10-21 to 10-26-2026, committed 10-30-2026** (`5d70abd`; reports last rendered 10-23-2026):
-   - "Zipf frequency" relabeled "log10 frequency" in plot and table labels across the reports and `prereg_bins.R`.
-   - `prereg_goal_d.Rmd`: the age-interaction coefficient plot is replaced by predicted RT at mean age ± 1 SD, by predictor value. `summarise_prereg_fits.R` now stores the age model's posterior draws for it.
-   - `study1_analysis.Rmd`: the age histogram is split by exclusion status; the errors-by-sentence-order plot has one line per story and order; section D and the overview table point to `prereg_goal_d.Rmd`.
-3. **Exploratory linear-lognormal goal C models are half-done** (started 10-26-2026, not pre-registered; Kuan-Jung's suggestion after the lab meeting, citing Lo & Andrews 2015: lognormal noise with an identity link, so effects and the age × surprisal interaction are in raw ms). `fit_prereg_models.R` now has 24 goal C specs (8 new, with `rt_scale = "linear_lognormal"`: lognormal noise, median RT in ms linear in the predictors), and `submit_all.sh` expects 25 jobs. Only one test fit exists locally (`analysis/models/test_linear_lognormal/`); no full fits are in `analysis/models/full/`. The code is committed separately (next commit after `5d70abd`). Engaging didn't accept a non-interactive ssh on 10-30-2026 (ControlMaster not up), so whether jobs were submitted is unchecked. Still to do:
-   - [ ] Check Engaging for the full fits (`squeue`, `ls ~/kid-maze-passages/analysis/models/full`); submit if not run.
-   - [ ] `prereg_models.Rmd` reads every `c_*.rds` in `models/full/` and asserts exactly 16, so it will stop once the new fits are copied back. Decide where they're reported: in `prereg_models.Rmd` as a clearly marked exploratory addition to the LOO table, or in a separate report.
-   - [ ] `summarise_prereg_fits.R` hard-codes 17 fits (see the shared-settings item below); update it for 25.
-   - [ ] Fit goal D's age-interaction model with `rt_scale = "linear_lognormal"` too (it uses `log` only now). This gives the age × surprisal interaction in ms, which was the point of the suggestion.
-   - [ ] Add the motivation and the result to `prereg_plan.md` (Progress, and goal C "Exploratory addition"). This is a second test of linearity in ms, alongside the planned `bam` deviation test below.
-4. Still open from 10-19-2026: keep or drop the duplicate children's GAM in `adult_child_comparison.Rmd`.
-5. Next work is the unticked items below, e.g. the goal B robustness checks (story order, task-specific population slopes) and the Haller et al. comparison.
+2. **Exploratory linear-lognormal fits** (8 goal C specs plus goal D's age model; Kuan-Jung's suggestion, citing Lo & Andrews 2015) are fit, copied back and in the reports (11-04-2026). Still open: add the motivation and result to `prereg_plan.md` (Progress, and goal C "Exploratory addition"). It has no mention of them yet (grep, 11-05).
+3. **Engaging state, checked 11-05-2026** (`squeue` empty; `sacct` from 11-04). Finished on Engaging and copied back 11-05 (file sizes match Engaging):
+   - `x_lm_pile_linear_lognormal` (job 27914167) → `models/exploratory/`. Max R-hat 1.006, 0 divergent, 0 Pareto k > 0.7; elpd_loo −632451.1 (SE 344.5) vs. −632330.2 (SE 344.7) for `x_full_predictors_linear_lognormal`. No `loo_compare` yet, so the difference's SE is unknown.
+   - Guessing HMM v3 (`v3_difficulty`, stay prior strength 1; job 27914170) → `models/guessing_hmm_v3_difficulty/`, all 193 sessions. Results not looked at.
+   - Pythia-70m unigram surprisal, seeds 1 and 2 (jobs 27914034/35) → `models/pythia_unigram/70m_n100_L256_seed{1,2}.csv`, 325 words each. Seeds not compared.
+4. **Problems:**
+   - [ ] The unigram run is very slow: 5.6 h (H100) and 8.7 h (A100) for 70m, 100 samples × ≤ 256 tokens. Profile or batch `pythia_unigram_surprisal.py` before running 410m and 1.4b. Until those exist, there are no `data_clean/lm_model_data_pythia_*.csv` files, so the three Pythia predictor-source models can't be fit.
+   - [x] Guessing HMM v4 (`v4_difficulty_stay_penalty_20`, stay strength 20; job 27914171) failed: "12 sessions" didn't converge. Diagnosed 11-05:
+     - Only s209 failed; the other 11 were its `mclapply` core-mates (prescheduling marks a whole core). Fixed: `mc.preschedule = FALSE`; checked on a toy failure that only the failing item is named.
+     - Cause: not the stay prior. Refitting s209 locally, the best start put the guessing state on one word (RT 195 ms) with log-RT SD 0.0005: the mixture singularity, where the likelihood has no maximum. On Engaging BFGS chased it to `maxit`; locally it stopped and reported convergence, so v3 could contain such fits silently. v2's 5-word minimum ruled this out.
+     - Fix (V's choice, 11-05): the minimum guessing episode is back, as a command-line setting: `guessing_hmm.R <variant> <min_guessing_run> <stay_prior_strength>` (1 = no minimum). `session_fits.csv` now also has `read_log_rt_sd`, `guess_log_rt_sd`, `min_guessing_run`.
+     - Checked: `min_guessing_run = 1` reproduces saved v3 exactly for s022 and s034 (BIC, guess RT). s209 with minimum 5: guess SD 0.83 (strength 1) / 0.91 (strength 20), no guessing by BIC, 5 of 10 starts at the best at strength 20. Bad arguments stop with a message.
+   - [ ] Run v5 (`v5_difficulty_min_run 5 1`) and v6 (`v6_difficulty_min_run_stay_20 5 20`) on Engaging.
+   - [ ] s034 in v3 has a guessing state with log-RT SD ≈ 27,000: a flat catch-all absorbing a few outlying RTs, not guessing. Once v5 is out (SDs now saved), count such fits and decide whether to cap the SD or flag them.
+   - [ ] v3 (no minimum) may contain spike fits like s209's; treat its short guessing states (3–6 words, e.g. s057, s222, s229) with suspicion. s022's (5 words, 191 ms, SD 0.14) is not a spike.
+   - [ ] Unigram slowness, from reading `word-predictors/src/word_predictors/unigram_surprisal.py` (not profiled): `summed_over_prefixes` does 2 forward passes + a `deepcopy` of the 64×-replicated KV cache per prefix position, per word batch (6), per string; the prefix cache is rebuilt for each word batch; per-word `.item()` loop (~10⁷ GPU syncs); `at_start` recomputed per string. Fix in the word-predictors repo (TDD there); the 70m seed-1/2 CSVs are the regression check.
+5. Still open from 10-19-2026: keep or drop the duplicate children's GAM in `adult_child_comparison.Rmd`.
+6. Next work is the unticked items below, e.g. the goal B robustness checks (story order, task-specific population slopes) and the Haller et al. comparison.
 
 Planned analyses for expt-1. The current data (08-14-2026 export) is a first ~10% check; the framework is being set up for the full data. Data-collection caveats that affect analysis (e.g. `cumrt` missing the 150 ms guard, `passage` being presentation order not topic) are in `notes/TODO.md`, under "Affects how expt-1 data should be analyzed".
 

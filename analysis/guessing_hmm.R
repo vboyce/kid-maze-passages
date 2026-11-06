@@ -11,15 +11,19 @@
 #             log RT ~ Normal(mean below the reading mean at the start of a
 #             story, its own SD)
 # Accuracy and RT are independent given the state. The state follows a Markov
-# chain over the words in reading order, across both stories.
+# chain over the words in reading order, across both stories. Guessing lasts
+# at least min_guessing_run words: it is a chain of that many sub-states with
+# the same accuracy and RT, entered at the first and left only from the last.
 # Without the speed constraint (version 1, output kept in
 # analysis/models/guessing_hmm_v1_unconstrained/), the guessing state in most
 # kept sessions was slow and short-lived: errors on hard words, not guessing.
 # With it and a 5-word minimum guessing episode, but without word difficulty
 # (version 2, output kept in analysis/models/guessing_hmm_v2_speed_min_run/),
 # it was ~1.1 s and barely longer than the minimum in kept sessions: careless
-# stretches, not mashing. The minimum is gone; the stay penalty below favours
-# long segments instead.
+# stretches, not mashing. Version 3 (word difficulty, no minimum) and version 4
+# (also a stay penalty of 20) let the guessing state collapse onto one word
+# with its RT SD going to 0, where the likelihood has no maximum (s209 failed
+# to converge in v4), so the minimum is back as a setting.
 #
 # Longer segments can be favoured with a Beta(stay_prior_strength, 1) prior on
 # both stay probabilities (penalized maximum likelihood); its density rises
@@ -29,11 +33,13 @@
 # Each session is also fit with the reading state alone; BIC (on the
 # unpenalized log-likelihood) decides whether the session has any guessing.
 #
-# RTs below MIN_RT (including the 0-5 ms queued keypresses) and above MAX_RT
-# are censored, not dropped, since fast presses are evidence for guessing.
+# Words with RTs below MIN_RT (including the 0-5 ms queued keypresses) or
+# above MAX_RT are dropped, as in the other RT analyses, after word_in_story is
+# counted, so position is still the word's place in the story. (Through v4 they
+# were censored instead, as evidence for guessing.)
 #
-# Usage: Rscript analysis/guessing_hmm.R <variant> <stay_prior_strength>
-#   e.g. Rscript analysis/guessing_hmm.R v3_difficulty 1
+# Usage: Rscript analysis/guessing_hmm.R <variant> <min_guessing_run> <stay_prior_strength>
+#   e.g. Rscript analysis/guessing_hmm.R v5_difficulty_min_run 5 1
 # (on Engaging: analysis/cluster/guessing_hmm.slurm). Writes
 # analysis/models/guessing_hmm_<variant>/{session_fits,word_states}.csv.
 
@@ -66,6 +72,8 @@ read_session_words <- function() {
   sessions <- read_csv(here("data_clean", "sessions.csv"), show_col_types = FALSE)
   maze <- read_csv(here("data_clean", "maze.csv"), show_col_types = FALSE)
   passage_words <- maze |> filter(!is_practice)
+  # checked before the RT filter below, which would drop missing RTs silently
+  stopifnot(!anyNA(passage_words$rt))
   exclusion_flags <- compute_exclusion_flags(sessions, compute_session_accuracy(passage_words))
   finished_sessions <- exclusion_flags |>
     filter(!did_not_finish, !repeat_of_finished, !repeat_of_unfinished) |>
@@ -78,15 +86,14 @@ read_session_words <- function() {
     mutate(word_order = row_number(), .by = session) |>
     mutate(word_in_story = row_number(), .by = c(session, passage)) |>
     mutate(read_second = as.integer(passage == 2),
-           position = word_in_story / POSITION_SCALE,
-           rt_below = rt < MIN_RT,
-           rt_above = rt > MAX_RT,
-           # censored RTs get a placeholder; their density comes from the tails
-           log_rt = if_else(rt_below | rt_above, NA_real_, log(rt)))
+           position = word_in_story / POSITION_SCALE) |>
+    filter(rt >= MIN_RT, rt <= MAX_RT) |>
+    mutate(log_rt = log(rt))
   words <- add_word_difficulty(words)
   stopifnot(all(words$passage %in% 1:2),
             !anyNA(words$difficulty),
             !anyNA(select(words, correct, rt)),
+            all(words$rt >= MIN_RT & words$rt <= MAX_RT),
             all(words$correct %in% 0:1),
             !anyDuplicated(select(words, session, trial_index, word_position)),
             # every finished session read both stories
@@ -131,27 +138,36 @@ unpack_parameters <- function(theta) {
   )
 }
 
-# States: 1 is reading, 2 is guessing.
-guessing_transition <- function(stay_reading, stay_guessing) {
-  matrix(c(stay_reading, 1 - stay_reading,
-           1 - stay_guessing, stay_guessing), nrow = 2, byrow = TRUE)
+# States: 1 is reading, 2..(min_guessing_run + 1) are the guessing sub-states.
+# Reading goes to the first sub-state; each sub-state goes to the next; only
+# the last can stay or go back to reading.
+guessing_transition <- function(stay_reading, stay_guessing, min_guessing_run) {
+  n_states <- min_guessing_run + 1
+  transition <- matrix(0, n_states, n_states)
+  transition[1, 1:2] <- c(stay_reading, 1 - stay_reading)
+  for (state in seq_len(min_guessing_run - 1) + 1) transition[state, state + 1] <- 1
+  transition[n_states, c(1, n_states)] <- c(1 - stay_guessing, stay_guessing)
+  transition
 }
 
-guessing_start <- function(start_guessing) {
-  c(1 - start_guessing, start_guessing)
+guessing_start <- function(start_guessing, min_guessing_run) {
+  c(1 - start_guessing, start_guessing, rep(0, min_guessing_run - 1))
 }
 
-state_log_densities <- function(parameters, words) {
-  cbind(reading_log_density(parameters, words), guessing_log_density(parameters, words))
+state_log_densities <- function(parameters, words, min_guessing_run) {
+  cbind(reading_log_density(parameters, words),
+        matrix(guessing_log_density(parameters, words), nrow(words), min_guessing_run))
+}
+
+# The forward-backward of a fitted two-state model.
+guessing_states <- function(parameters, words, min_guessing_run) {
+  forward_backward(state_log_densities(parameters, words, min_guessing_run),
+                   guessing_transition(parameters$stay_reading, parameters$stay_guessing, min_guessing_run),
+                   guessing_start(parameters$start_guessing, min_guessing_run))
 }
 
 rt_log_density <- function(words, mean, sd) {
-  mean <- rep_len(mean, nrow(words))
-  density <- dnorm(words$log_rt, mean, sd, log = TRUE)
-  density[words$rt_below] <- pnorm(log(MIN_RT), mean[words$rt_below], sd, log.p = TRUE)
-  density[words$rt_above] <- pnorm(log(MAX_RT), mean[words$rt_above], sd,
-                                   lower.tail = FALSE, log.p = TRUE)
-  density
+  dnorm(words$log_rt, mean, sd, log = TRUE)
 }
 
 reading_log_density <- function(parameters, words) {
@@ -168,7 +184,7 @@ guessing_log_density <- function(parameters, words) {
 }
 
 # Scaled forward-backward. Returns the log-likelihood and, for each word, the
-# probability that it was read in the guessing state.
+# probability that it was read in a guessing sub-state (any state but the first).
 forward_backward <- function(log_densities, transition, start) {
   n_words <- nrow(log_densities)
   # per-word rescaling keeps exp() from underflowing; added back to the log-likelihood
@@ -188,15 +204,13 @@ forward_backward <- function(log_densities, transition, start) {
   }
   state_probability <- forward * backward
   list(log_likelihood = sum(log(scale)) + sum(row_max),
-       p_guessing = state_probability[, 2] / rowSums(state_probability))
+       p_guessing = rowSums(state_probability[, -1, drop = FALSE]) / rowSums(state_probability))
 }
 
-log_likelihood <- function(theta, words, n_states) {
+log_likelihood <- function(theta, words, n_states, min_guessing_run) {
   parameters <- unpack_parameters(theta)
   if (n_states == 1) return(sum(reading_log_density(parameters, words)))
-  forward_backward(state_log_densities(parameters, words),
-                   guessing_transition(parameters$stay_reading, parameters$stay_guessing),
-                   guessing_start(parameters$start_guessing))$log_likelihood
+  guessing_states(parameters, words, min_guessing_run)$log_likelihood
 }
 
 # Beta(stay_prior_strength, 1) log density of both stay probabilities, up to a constant.
@@ -205,17 +219,18 @@ stay_log_penalty <- function(theta, stay_prior_strength) {
     (plogis(theta[["logit_stay_reading"]], log.p = TRUE) + plogis(theta[["logit_stay_guessing"]], log.p = TRUE))
 }
 
-objective <- function(theta, words, n_states, stay_prior_strength) {
-  penalty <- if (n_states == 2) stay_log_penalty(theta, stay_prior_strength) else 0
-  log_likelihood(theta, words, n_states) + penalty
+# settings: list(min_guessing_run, stay_prior_strength), from the command line.
+objective <- function(theta, words, n_states, settings) {
+  penalty <- if (n_states == 2) stay_log_penalty(theta, settings$stay_prior_strength) else 0
+  log_likelihood(theta, words, n_states, settings$min_guessing_run) + penalty
 }
 
 random_start <- function(words, n_states) {
   correct_log_rt <- words$log_rt[words$correct == 1]
   reading <- c(logit_read_accuracy = rnorm(1, 2, 0.5), read_difficulty = rnorm(1, -1, 0.3),
-               read_log_rt = mean(correct_log_rt, na.rm = TRUE) + rnorm(1, 0, 0.1),
+               read_log_rt = mean(correct_log_rt) + rnorm(1, 0, 0.1),
                read_position = 0, read_second = 0, read_position_second = 0,
-               log_read_sd = log(sd(correct_log_rt, na.rm = TRUE)))
+               log_read_sd = log(sd(correct_log_rt)))
   if (n_states == 1) return(reading)
   c(reading,
     # guessing RT 15-60% of reading RT
@@ -226,10 +241,10 @@ random_start <- function(words, n_states) {
 
 # Best of N_STARTS optim() runs from random starts, by the penalized objective.
 # Fails if the best one didn't converge. log_likelihood is unpenalized.
-fit_states <- function(words, n_states, stay_prior_strength) {
+fit_states <- function(words, n_states, settings) {
   fits <- map(seq_len(N_STARTS), \(start) {
     optim(random_start(words, n_states), objective, words = words, n_states = n_states,
-          stay_prior_strength = stay_prior_strength,
+          settings = settings,
           method = "BFGS", control = list(fnscale = -1, maxit = 1000))
   })
   values <- map_dbl(fits, "value")
@@ -238,7 +253,7 @@ fit_states <- function(words, n_states, stay_prior_strength) {
     stop("Best of ", N_STARTS, " starts did not converge (code ", best$convergence, ") for session ",
          words$session[1], " with ", n_states, " state(s)")
   }
-  list(theta = best$par, log_likelihood = log_likelihood(best$par, words, n_states),
+  list(theta = best$par, log_likelihood = log_likelihood(best$par, words, n_states, settings$min_guessing_run),
        n_starts_at_best = sum(values > best$value - SAME_OPTIMUM_TOLERANCE))
 }
 
@@ -246,14 +261,12 @@ bic <- function(log_likelihood, n_parameters, n_words) {
   n_parameters * log(n_words) - 2 * log_likelihood
 }
 
-fit_session <- function(words, stay_prior_strength) {
+fit_session <- function(words, settings) {
   set.seed(parse_number(words$session[1]))
-  one_state <- fit_states(words, n_states = 1, stay_prior_strength)
-  two_state <- fit_states(words, n_states = 2, stay_prior_strength)
+  one_state <- fit_states(words, n_states = 1, settings)
+  two_state <- fit_states(words, n_states = 2, settings)
   parameters <- unpack_parameters(two_state$theta)
-  states <- forward_backward(state_log_densities(parameters, words),
-                             guessing_transition(parameters$stay_reading, parameters$stay_guessing),
-                             guessing_start(parameters$start_guessing))
+  states <- guessing_states(parameters, words, settings$min_guessing_run)
   stopifnot(abs(states$log_likelihood - two_state$log_likelihood) < 1e-6)
   n_words <- nrow(words)
   session_fit <- tibble(
@@ -264,14 +277,17 @@ fit_session <- function(words, stay_prior_strength) {
                         length(READING_PARAMETERS) + length(GUESSING_PARAMETERS), n_words),
     n_starts_at_best_one_state = one_state$n_starts_at_best,
     n_starts_at_best_two_state = two_state$n_starts_at_best,
-    stay_prior_strength,
+    min_guessing_run = settings$min_guessing_run,
+    stay_prior_strength = settings$stay_prior_strength,
     read_accuracy_average_word = reading_accuracy(parameters, difficulty = 0),
     read_difficulty = parameters$raw$read_difficulty,
     read_rt_story_start = exp(parameters$raw$read_log_rt),
+    read_log_rt_sd = parameters$read_sd,
     guess_rt = exp(parameters$guess_log_rt),
+    guess_log_rt_sd = parameters$guess_sd,
     stay_reading = parameters$stay_reading,
     stay_guessing = parameters$stay_guessing,
-    mean_guessing_episode = 1 / (1 - parameters$stay_guessing),
+    mean_guessing_episode = settings$min_guessing_run - 1 + 1 / (1 - parameters$stay_guessing),
     expected_guessing_share = mean(states$p_guessing)
   ) |>
     mutate(has_guessing = bic_two_state < bic_one_state)
@@ -282,18 +298,28 @@ fit_session <- function(words, stay_prior_strength) {
 
 main <- function() {
   args <- commandArgs(trailingOnly = TRUE)
-  if (length(args) != 2) stop("Usage: Rscript analysis/guessing_hmm.R <variant> <stay_prior_strength>")
+  if (length(args) != 3) {
+    stop("Usage: Rscript analysis/guessing_hmm.R <variant> <min_guessing_run> <stay_prior_strength>")
+  }
   variant <- args[1]
-  stay_prior_strength <- as.numeric(args[2])
-  if (is.na(stay_prior_strength) || stay_prior_strength < 1) {
-    stop("stay_prior_strength must be a number >= 1 (1 = no penalty), got '", args[2], "'")
+  settings <- list(min_guessing_run = suppressWarnings(as.integer(args[2])),
+                   stay_prior_strength = suppressWarnings(as.numeric(args[3])))
+  if (is.na(settings$min_guessing_run) || settings$min_guessing_run < 1 ||
+      settings$min_guessing_run != as.numeric(args[2])) {
+    stop("min_guessing_run must be a whole number >= 1 (1 = no minimum), got '", args[2], "'")
+  }
+  if (is.na(settings$stay_prior_strength) || settings$stay_prior_strength < 1) {
+    stop("stay_prior_strength must be a number >= 1 (1 = no penalty), got '", args[3], "'")
   }
   output_dir <- here("analysis", "models", str_c("guessing_hmm_", variant))
   if (dir.exists(output_dir)) stop(output_dir, " already exists; pick a new variant name")
 
   words <- read_session_words()
+  # mc.preschedule = FALSE forks once per session, so a failure marks only its
+  # own session; prescheduled, it marks every session sent to the same core.
   fits <- parallel::mclapply(split(words, words$session), fit_session,
-                             stay_prior_strength = stay_prior_strength, mc.cores = N_CORES)
+                             settings = settings, mc.cores = N_CORES,
+                             mc.preschedule = FALSE)
   # mclapply returns a try-error object instead of stopping when a worker fails
   failed <- map_lgl(fits, \(fit) inherits(fit, "try-error"))
   if (any(failed)) {
