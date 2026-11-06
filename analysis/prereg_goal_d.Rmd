@@ -91,11 +91,17 @@ read_summary <- function(name, summary_dir, fit_dir) {
 
 halves <- map(set_names(half_specs$name), \(n) read_summary(n, SUMMARY_DIR, FIT_DIR))
 age_model <- read_summary(AGE_MODEL_NAME, SUMMARY_DIR, FIT_DIR)
+# Exploratory, not pre-registered: the age model with lognormal noise and an
+# identity link (see the last section).
+LINEAR_LOGNORMAL_AGE_MODEL_NAME <- "d_age_interaction_linear_lognormal"
+linear_lognormal_age_model <- read_summary(LINEAR_LOGNORMAL_AGE_MODEL_NAME, SUMMARY_DIR, FIT_DIR)
 stopifnot(map_lgl(halves, \(s) !is.null(s$loo)))
 
-# The age model must be built on the best goal C model (by LOO, on all the data).
-goal_c_names <- str_remove(list.files(GOAL_C_SUMMARY_DIR, pattern = "^c_.*\\.rds$"), "\\.rds$")
-stopifnot(length(goal_c_names) == 16)
+# The age model must be built on the best pre-registered goal C model (by LOO,
+# on all the data). The 8 exploratory linear-lognormal goal C models are left out.
+all_goal_c_names <- str_remove(list.files(GOAL_C_SUMMARY_DIR, pattern = "^c_.*\\.rds$"), "\\.rds$")
+goal_c_names <- str_subset(all_goal_c_names, "^c_rt-linear_lognormal_", negate = TRUE)
+stopifnot(length(all_goal_c_names) == 24, length(goal_c_names) == 16)
 goal_c_loos <- map(set_names(goal_c_names),
                    \(n) read_summary(n, GOAL_C_SUMMARY_DIR, here("analysis", "models", "full"))$loo)
 best_goal_c <- rownames(loo_compare(goal_c_loos))[1]
@@ -105,7 +111,8 @@ if (best_goal_c != AGE_MODEL_BASE) {
 
 # All fits have the same sampler settings (summarise_prereg_fits.R checks them).
 settings <- age_model$provenance$settings
-stopifnot(map_lgl(halves, \(s) identical(s$provenance$settings, settings)))
+stopifnot(map_lgl(c(halves, list(linear_lognormal_age_model)),
+                  \(s) identical(s$provenance$settings, settings)))
 ```
 
 # The data and the models
@@ -265,34 +272,76 @@ AGE_POINTS <- tibble(age_sd = c(-1, 0, 1),
 AGE_POINT_COLORS <- set_names(c("#2a78d6", "#767676", "#eb6834"), levels(AGE_POINTS$age_label))
 SLOPE_TERMS <- c(surprisal = "surprisal_z", `log10 frequency` = "zipf_frequency_z", length = "length_z")
 
-draws <- age_model$draws
-stopifnot(!is.null(draws), all(str_c("b_", c("Intercept", "age_c", SLOPE_TERMS,
-                                            str_c(SLOPE_TERMS, ":age_c"))) %in% names(draws)))
+# The predicted mean RT for each predictor value and age (posterior mean and
+# 95% interval over draws). coefficient_prefix is "b_" for the log-link model
+# and "b_eta_" for the linear-lognormal one; mean_rt gives the mean RT from the
+# linear predictor and sigma, per draw.
+predict_by_age <- function(draws, coefficient_prefix, mean_rt) {
+  coefficient <- \(term) draws[[str_c(coefficient_prefix, term)]]
+  needed <- str_c(coefficient_prefix, c("Intercept", "age_c", SLOPE_TERMS, str_c(SLOPE_TERMS, ":age_c")))
+  stopifnot(!is.null(draws), all(needed %in% names(draws)), "sigma" %in% names(draws))
+  predictions <- expand_grid(predictor = names(SLOPE_TERMS), predictor_sd = c(-1, 0, 1), AGE_POINTS) |>
+    mutate(rt = pmap(list(predictor, predictor_sd, age_c), \(predictor, predictor_sd, age_c) {
+      term <- SLOPE_TERMS[[predictor]]
+      linear_predictor <- coefficient("Intercept") + coefficient("age_c") * age_c +
+        (coefficient(term) + coefficient(str_c(term, ":age_c")) * age_c) * predictor_sd
+      mean_rt(linear_predictor, draws$sigma)
+    })) |>
+    mutate(estimate = map_dbl(rt, mean),
+           lower = map_dbl(rt, \(r) quantile(r, 0.025)),
+           upper = map_dbl(rt, \(r) quantile(r, 0.975)),
+           predictor = factor(predictor, levels = names(SLOPE_TERMS))) |>
+    select(-rt)
+  stopifnot(nrow(predictions) == 27)
+  predictions
+}
 
-# One row per predictor value, age and posterior draw: the predicted mean RT.
-age_predictions <- expand_grid(predictor = names(SLOPE_TERMS), predictor_sd = c(-1, 0, 1),
-                               AGE_POINTS) |>
-  mutate(rt = pmap(list(predictor, predictor_sd, age_c), \(predictor, predictor_sd, age_c) {
-    term <- SLOPE_TERMS[[predictor]]
-    mu <- draws$b_Intercept + draws$b_age_c * age_c +
-      (draws[[str_c("b_", term)]] + draws[[str_c("b_", term, ":age_c")]] * age_c) * predictor_sd
-    exp(mu + draws$sigma^2 / 2)
-  })) |>
-  mutate(estimate = map_dbl(rt, mean),
-         lower = map_dbl(rt, \(r) quantile(r, 0.025)),
-         upper = map_dbl(rt, \(r) quantile(r, 0.975)),
-         predictor = factor(predictor, levels = names(SLOPE_TERMS))) |>
-  select(-rt)
-stopifnot(nrow(age_predictions) == 27)
+plot_age_predictions <- function(predictions) {
+  ggplot(predictions, aes(x = predictor_sd, y = estimate, ymin = lower, ymax = upper,
+                          color = age_label, shape = age_label)) +
+    geom_line(position = position_dodge(width = 0.3)) +
+    geom_pointrange(size = 0.3, linewidth = 0.8, position = position_dodge(width = 0.3)) +
+    facet_wrap(~ predictor) +
+    scale_x_continuous(breaks = c(-1, 0, 1), labels = c("−1 SD", "mean", "+1 SD")) +
+    scale_color_manual(values = AGE_POINT_COLORS) +
+    labs(x = "Predictor value (other predictors at their means)", y = "Predicted RT (ms)",
+         color = "Age", shape = "Age") +
+    theme(legend.position = "top")
+}
 
-ggplot(age_predictions, aes(x = predictor_sd, y = estimate, ymin = lower, ymax = upper,
-                            color = age_label, shape = age_label)) +
-  geom_line(position = position_dodge(width = 0.3)) +
-  geom_pointrange(size = 0.3, linewidth = 0.8, position = position_dodge(width = 0.3)) +
-  facet_wrap(~ predictor) +
-  scale_x_continuous(breaks = c(-1, 0, 1), labels = c("−1 SD", "mean", "+1 SD")) +
-  scale_color_manual(values = AGE_POINT_COLORS) +
-  labs(x = "Predictor value (other predictors at their means)", y = "Predicted RT (ms)",
-       color = "Age", shape = "Age") +
-  theme(legend.position = "top")
+# Log link: mu is the mean of log RT, so the mean RT is exp(mu + sigma^2 / 2).
+age_predictions <- predict_by_age(age_model$draws, "b_", \(mu, sigma) exp(mu + sigma^2 / 2))
+plot_age_predictions(age_predictions)
+```
+
+# Exploratory: linear-lognormal age model
+
+Not pre-registered (Kuan-Jung's suggestion; see the linear-lognormal section of `prereg_models.Rmd`). The age model above, refit with lognormal noise and an identity link: $\text{RT} \sim \text{lognormal}(\log \eta, \sigma)$, with $\eta$, the median RT in ms, linear in the predictors. So each `:age_c` term is the change in that predictor's slope, in ms of median RT, per year of age, instead of in log ms. It uses the same predictors as the age model above (the linear-lognormal goal C model with surprisal, log10 frequency, and length) and has the priors of the linear-lognormal goal C models.
+
+```{r linear-lognormal-age-formula, comment = ""}
+print(linear_lognormal_age_model$formula)
+```
+
+```{r linear-lognormal-age-convergence}
+linear_lognormal_age_model$diagnostics |>
+  kable(digits = c(3, 0, 0, 0, 0),
+        col.names = c("max R-hat", "parameter with max R-hat", "min bulk ESS", "min tail ESS",
+                      "divergent transitions"))
+```
+
+The population-level effects, in ms of median RT. The intercept and main effects are at the children's mean age; `age_c` is the change in median RT per year of age, and each `:age_c` term is the change in that predictor's slope per year.
+
+```{r linear-lognormal-age-table}
+linear_lognormal_age_model$population |>
+  mutate(term = str_remove(term, "^eta_")) |>
+  kable(digits = 2, col.names = c("term", "estimate", "SE", "2.5%", "97.5%"))
+```
+
+Predicted RT by age, as in the plot above. The mean RT is $\eta\, e^{\sigma^2/2}$.
+
+```{r linear-lognormal-age-predictions, fig.height = 3.5, fig.width = 9}
+# Identity link: eta is the median RT, so the mean RT is eta * exp(sigma^2 / 2).
+linear_lognormal_age_predictions <- predict_by_age(linear_lognormal_age_model$draws, "b_eta_",
+                                                   \(eta, sigma) eta * exp(sigma^2 / 2))
+plot_age_predictions(linear_lognormal_age_predictions)
 ```

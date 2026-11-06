@@ -34,8 +34,22 @@ passage_words <- maze |> filter(!is_practice)
 session_accuracy <- compute_session_accuracy(passage_words)
 exclusion_flags <- compute_exclusion_flags(sessions, session_accuracy)
 analysis_sessions <- select_analysis_sessions(exclusion_flags)
-rt_words <- select_analysis_words(passage_words, analysis_sessions) |>
-  select_rt_words()
+analysis_words <- select_analysis_words(passage_words, analysis_sessions)
+rt_words <- select_rt_words(analysis_words)
+
+# import_data.R sets finished_reading from the number of trials, so a sentence
+# shown twice (a rerun in a future export) would pass as a finished session
+# and add duplicate rows. Every analysis session must have each story sentence
+# exactly once.
+N_STORY_SENTENCES <- 49
+sentences_per_session <- analysis_words |>
+  summarise(n_trials = n_distinct(trial_index), n_sentences = n_distinct(topic, sentence), .by = session)
+stopifnot(
+  nrow(distinct(word_predictors, topic, sentence)) == N_STORY_SENTENCES,
+  setequal(sentences_per_session$session, analysis_sessions),
+  all(sentences_per_session$n_sentences == N_STORY_SENTENCES),
+  all(sentences_per_session$n_trials == N_STORY_SENTENCES)
+)
 
 model_data <- rt_words |>
   select(session, passage, topic, sentence, word_position, word, rt) |>
@@ -66,6 +80,7 @@ stopifnot(
                                              word_predictors$word_position))],
             model_data$word),
   !anyNA(model_data),
+  !anyDuplicated(select(model_data, session, story, sentence, word_position)),
   setequal(unique(model_data$session), analysis_sessions),
   # one session per child, so child and session are interchangeable here
   n_distinct(model_data$child) == n_distinct(model_data$session),

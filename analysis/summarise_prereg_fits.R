@@ -5,8 +5,8 @@
 # same for the goal D fits in analysis/models/goal_d/, into
 # analysis/models/goal_d_summaries/, for analysis/prereg_goal_d.Rmd.
 #
-#   Rscript analysis/summarise_prereg_fits.R      # goal B and C (17 fits)
-#   Rscript analysis/summarise_prereg_fits.R d    # goal D (33 fits)
+#   Rscript analysis/summarise_prereg_fits.R      # goal B and C (25 fits)
+#   Rscript analysis/summarise_prereg_fits.R d    # goal D (34 fits)
 #
 # A summary is remade only if its fit file, the data, the word bins, or the
 # settings below changed since it was made. Otherwise it is skipped.
@@ -22,9 +22,9 @@
 #   loo           the PSIS-LOO saved in the fit (NULL for goal B)
 #   provenance    hashes and settings, checked by the report and on rerun
 # A goal D summary has only diagnostics, formula, priors, population, variance,
-# loo (NULL for the age-interaction model) and provenance. The age-interaction
-# model's summary also has `draws` of its b_ and sigma parameters, for the age
-# predictions in analysis/prereg_goal_d.Rmd.
+# loo (NULL for the age-interaction models) and provenance. The two
+# age-interaction models' summaries also have `draws` of their b_ and sigma
+# parameters, for the age predictions in analysis/prereg_goal_d.Rmd.
 
 library(dplyr)
 library(tidyr)
@@ -42,9 +42,13 @@ FIT_DIR <- here("analysis", "models", "full")
 SUMMARY_DIR <- here("analysis", "models", "full_summaries")
 GOAL_D_FIT_DIR <- here("analysis", "models", "goal_d")
 GOAL_D_SUMMARY_DIR <- here("analysis", "models", "goal_d_summaries")
-# Goal D: 16 goal C models x 2 age halves, plus the age-interaction model.
-N_GOAL_D_FITS <- 33
-GOAL_D_AGE_NAME <- "d_age_interaction"
+# Goal B, the 16 pre-registered goal C models, and the 8 exploratory
+# linear-lognormal goal C models (fit_prereg_models.R).
+N_GOAL_BC_FITS <- 25
+# Goal D: 16 goal C models x 2 age halves, plus the age-interaction model and
+# its exploratory linear-lognormal version.
+N_GOAL_D_FITS <- 34
+GOAL_D_AGE_NAMES <- c("d_age_interaction", "d_age_interaction_linear_lognormal")
 
 SETTINGS <- list(
   # Sampler settings every fit must have (fit_prereg_models.R; see prereg_plan.md).
@@ -64,20 +68,49 @@ SETTINGS <- list(
 # Stops unless the saved fit has the expected sampler settings and was fit to
 # exactly the rows of model_data that it should have been, in order (so rows
 # can be matched to words): all of them, or one age half for the goal D half
-# models. Goal C and goal D half models must have their LOO saved.
+# models. Every column of the fit's data is compared: RT, child, story, the
+# z-scored predictors and centered age, so a fit made with old predictors, child
+# IDs or story labels stops here too. Goal C and goal D half models must have
+# their LOO saved.
 check_fit <- function(fit, name, model_data) {
   if (fit$fit@sim$iter != SETTINGS$expected_iter || fit$fit@sim$warmup != SETTINGS$expected_warmup) {
     stop(sprintf("%s: iter %d / warmup %d, expected %d / %d", name, fit$fit@sim$iter,
                  fit$fit@sim$warmup, SETTINGS$expected_iter, SETTINGS$expected_warmup))
   }
+  expected_data <- expected_fit_data(model_data, names(fit$data))
   age_half <- str_match(name, "^d_(younger|older)_")[, 2]
-  expected_rows <- if (is.na(age_half)) model_data else filter(model_data, age_half == !!age_half)
-  if (!identical(as.numeric(fit$data$rt), as.numeric(expected_rows$rt))) {
-    stop(name, ": the fit's RTs are not the expected RTs in data_clean/model_data.csv")
+  expected_rows <- if (is.na(age_half)) expected_data else filter(expected_data, age_half == !!age_half)
+  for (column in names(fit$data)) {
+    fit_values <- fit$data[[column]]
+    expected_values <- expected_rows[[column]]
+    same <- if (is.numeric(expected_values)) {
+      isTRUE(all.equal(as.numeric(fit_values), expected_values, tolerance = 1e-10))
+    } else {
+      identical(as.character(fit_values), as.character(expected_values))
+    }
+    if (!same) stop(name, ": the fit's '", column, "' is not the expected '", column,
+                    "' from data_clean/model_data.csv")
   }
   if (str_detect(name, "^(c_|d_younger_|d_older_)") && is.null(fit$criteria$loo)) {
     stop(name, ": no saved LOO (fit$criteria$loo)")
   }
+}
+
+# model_data with the columns a fit's data can have, made as in
+# read_model_data() in fit_prereg_models.R: each `<predictor>_z` z-scored over
+# all the rows (before any age-half split), and age_c centered on the mean
+# child age, in years. Stops on a fit column it doesn't know how to make.
+expected_fit_data <- function(model_data, fit_columns) {
+  z_columns <- str_subset(fit_columns, "_z$")
+  unknown <- setdiff(fit_columns, c("rt", "child", "story", "age_c", z_columns))
+  missing_predictors <- setdiff(str_remove(z_columns, "_z$"), names(model_data))
+  if (length(unknown) > 0 || length(missing_predictors) > 0) {
+    stop("Can't check the fit's columns: ", str_flatten_comma(c(unknown, str_c(missing_predictors, "_z"))))
+  }
+  mean_child_age_months <- mean(distinct(model_data, child, age_months)$age_months)
+  model_data |>
+    mutate(across(all_of(str_remove(z_columns, "_z$")), \(x) as.vector(scale(x)), .names = "{.col}_z"),
+           age_c = (age_months - mean_child_age_months) / 12)
 }
 
 # Mean expected RT of the words in each group, per posterior draw, summarised.
@@ -134,7 +167,7 @@ main <- function(goal_d) {
   word_bins <- make_word_bins(model_data)
   fit_dir <- if (goal_d) GOAL_D_FIT_DIR else FIT_DIR
   summary_dir <- if (goal_d) GOAL_D_SUMMARY_DIR else SUMMARY_DIR
-  n_expected <- if (goal_d) N_GOAL_D_FITS else 17
+  n_expected <- if (goal_d) N_GOAL_D_FITS else N_GOAL_BC_FITS
   fit_files <- list.files(fit_dir, pattern = "\\.rds$", full.names = TRUE)
   if (length(fit_files) != n_expected) {
     stop("Expected ", n_expected, " fits in ", fit_dir, ", found ", length(fit_files))
@@ -150,8 +183,8 @@ main <- function(goal_d) {
                        data_md5 = unname(tools::md5sum(DATA_FILE)),
                        bins_hash = rlang::hash(word_bins),
                        settings = SETTINGS)
-    # Marks the age model's summaries made with draws, so older ones are remade.
-    if (name == GOAL_D_AGE_NAME) provenance$has_draws <- TRUE
+    # Marks the age models' summaries made with draws, so older ones are remade.
+    if (name %in% GOAL_D_AGE_NAMES) provenance$has_draws <- TRUE
     if (file.exists(summary_file) && identical(readRDS(summary_file)$provenance, provenance)) {
       message(name, ": summary up to date, skipped")
       next
@@ -161,7 +194,7 @@ main <- function(goal_d) {
     check_fit(fit, name, model_data)
     if (goal_d) {
       fit_summary <- summarise_fit_basics(fit)
-      if (name == GOAL_D_AGE_NAME) {
+      if (name %in% GOAL_D_AGE_NAMES) {
         fit_summary$draws <- as_draws_df(fit, variable = c("^b_", "^sigma$"), regex = TRUE)
       }
     } else {

@@ -48,23 +48,34 @@ word_bins <- make_word_bins(model_data)
 
 ```{r model-names}
 GOAL_B_NAME <- "b_two_task"
-goal_c_specs <- tibble(name = str_remove(list.files(FIT_DIR, pattern = "^c_.*\\.rds$"), "\\.rds$")) |>
+all_c_specs <- tibble(name = str_remove(list.files(FIT_DIR, pattern = "^c_.*\\.rds$"), "\\.rds$")) |>
   extract(name, into = c("rt_scale", "pred_scale", "freq_scale", "len_scale"),
-          regex = "^c_rt-(linear|log)_pred-(linear|log)_freq-(linear|log)_len-(linear|log)$",
+          regex = "^c_rt-(linear_lognormal|linear|log)_pred-(linear|log)_freq-(linear|log)_len-(linear|log)$",
           remove = FALSE)
-stopifnot(nrow(goal_c_specs) == 16, !anyNA(goal_c_specs),
-          nrow(distinct(goal_c_specs, rt_scale, pred_scale, freq_scale, len_scale)) == 16,
+stopifnot(nrow(all_c_specs) == 24, !anyNA(all_c_specs),
+          nrow(distinct(all_c_specs, rt_scale, pred_scale, freq_scale, len_scale)) == 24,
           file.exists(file.path(FIT_DIR, str_c(GOAL_B_NAME, ".rds"))))
+# The 16 pre-registered models (RT scale linear or log). The 8 with RT scale
+# linear_lognormal are exploratory and only appear in their own section at the end.
+goal_c_specs <- all_c_specs |> filter(rt_scale != "linear_lognormal")
+linear_lognormal_specs <- all_c_specs |> filter(rt_scale == "linear_lognormal")
+stopifnot(nrow(goal_c_specs) == 16, nrow(linear_lognormal_specs) == 8)
 
-RT_LABELS <- c(linear = "RT (Gaussian)", log = "log RT (lognormal)")
+RT_LABELS <- c(linear = "RT (Gaussian)", log = "log RT (lognormal)",
+               linear_lognormal = "median RT (lognormal, identity link)")
 PRED_LABELS <- c(linear = "probability", log = "surprisal")
 FREQ_LABELS <- c(linear = "frequency per billion", log = "log10 frequency")
 LEN_LABELS <- c(linear = "length", log = "log length")
 
-goal_c_specs <- goal_c_specs |>
-  mutate(rt_label = factor(RT_LABELS[rt_scale], levels = RT_LABELS),
-         predictors_label = str_c(PRED_LABELS[pred_scale], ", ", FREQ_LABELS[freq_scale], ", ",
-                                  LEN_LABELS[len_scale]))
+add_labels <- function(specs) {
+  specs |>
+    mutate(rt_label = factor(RT_LABELS[rt_scale], levels = RT_LABELS),
+           predictors_label = str_c(PRED_LABELS[pred_scale], ", ", FREQ_LABELS[freq_scale], ", ",
+                                    LEN_LABELS[len_scale]))
+}
+all_c_specs <- add_labels(all_c_specs)
+goal_c_specs <- add_labels(goal_c_specs)
+linear_lognormal_specs <- add_labels(linear_lognormal_specs)
 ```
 
 ```{r load-summaries}
@@ -90,13 +101,14 @@ read_summary <- function(name) {
 }
 
 goal_c <- map(set_names(goal_c_specs$name), read_summary)
+linear_lognormal <- map(set_names(linear_lognormal_specs$name), read_summary)
 goal_b <- read_summary(GOAL_B_NAME)
 
 # Settings the summaries were made with (summarise_prereg_fits.R), the same for all.
 settings <- goal_b$provenance$settings
-stopifnot(map_lgl(goal_c, \(s) identical(s$provenance$settings, settings)))
+stopifnot(map_lgl(c(goal_c, linear_lognormal), \(s) identical(s$provenance$settings, settings)))
 n_posterior_draws <- 4 * (settings$expected_iter - settings$expected_warmup)
-stopifnot(map_lgl(c(goal_c, list(goal_b)), \(s) nrow(s$draws) == n_posterior_draws))
+stopifnot(map_lgl(c(goal_c, linear_lognormal, list(goal_b)), \(s) nrow(s$draws) == n_posterior_draws))
 
 rt_density <- function(rt) {
   d <- density(rt, from = settings$density_range[1], to = settings$density_range[2],
@@ -139,6 +151,8 @@ All models are brms models fit with CmdStan. Each has 4 chains of `r settings$ex
 All predictors are z-scored over the full data after any transformation. So each population-level slope is the change in RT (ms, or log ms) per standard deviation of the predictor on the scale it enters the model.
 
 There are no by-word random effects and no spillover terms, following Haller et al. (decisions D9 and D10 in `prereg_plan.md`).
+
+Eight more goal C models, with a third RT scale (lognormal noise with an identity link), are exploratory and not pre-registered. They are kept out of every section below except the last, [Exploratory: linear-lognormal goal C models](#exploratory-linear-lognormal-goal-c-models).
 
 ## Goal B: reliability across the two stories
 
@@ -325,9 +339,9 @@ goal_c_binned <- map_dfr(goal_c, "binned", .id = "name") |>
   left_join(goal_c_specs, by = "name") |>
   left_join(goal_c_observed, by = c("role", "bin"))
 
-plot_binned <- function(binned_role) {
+plot_binned <- function(binned_role, binned) {
   x_label <- BINNED_PREDICTORS$x_label[BINNED_PREDICTORS$role == binned_role]
-  role_data <- goal_c_binned |>
+  role_data <- binned |>
     filter(role == binned_role) |>
     mutate(own_scale = case_when(role == "predictability" ~ PRED_LABELS[pred_scale],
                                  role == "frequency" ~ FREQ_LABELS[freq_scale],
@@ -354,19 +368,19 @@ plot_binned <- function(binned_role) {
 ### Predictability
 
 ```{r goal-c-binned-predictability, fig.height = 6.5, fig.width = 9}
-plot_binned("predictability")
+plot_binned("predictability", goal_c_binned)
 ```
 
 ### Frequency
 
 ```{r goal-c-binned-frequency, fig.height = 6.5, fig.width = 9}
-plot_binned("frequency")
+plot_binned("frequency", goal_c_binned)
 ```
 
 ### Length
 
 ```{r goal-c-binned-length, fig.height = 6.5, fig.width = 9}
-plot_binned("length")
+plot_binned("length", goal_c_binned)
 ```
 
 ### Misfit in every bin, all models
@@ -510,3 +524,195 @@ loo_pairs |>
 ```
 
 </details>
+
+# Exploratory: linear-lognormal goal C models
+
+These 8 models are not pre-registered. Kuan-Jung suggested them after the lab meeting, citing Lo & Andrews (2015). In the pre-registered models the RT scale fixes both the link and the noise: the Gaussian models have an identity link and Gaussian noise, and the lognormal models a log link and lognormal noise. These models have lognormal noise with an identity link:
+
+$$\text{RT} \sim \text{lognormal}(\log \eta,\ \sigma), \qquad \eta = \beta_0 + \beta_1 x_1 + \dots$$
+
+$\eta$ is the median RT in ms, so the slopes are in ms per SD of the predictor. The mean RT, $\eta\, e^{\sigma^2/2}$, is linear in the predictors too. Otherwise the models are as in goal C: the same 8 combinations of predictor scales, the same data, and by-child intercepts and slopes with correlations. For example:
+
+```{r linear-lognormal-formula, comment = ""}
+print(linear_lognormal[["c_rt-linear_lognormal_pred-log_freq-log_len-log"]]$formula)
+```
+
+The likelihood is a density over RT in ms, as for the pre-registered models, so their ELPDs compare directly with those of the 16 pre-registered models.
+
+The priors on $\eta$'s coefficients are the Gaussian models' (they are in ms); the prior on $\sigma$ is the lognormal models' (it is on the log scale).
+
+```{r linear-lognormal-priors}
+linear_lognormal[[1]]$priors |>
+  select(class, coef, nlpar, prior) |>
+  kable()
+```
+
+## Convergence
+
+```{r linear-lognormal-convergence}
+map_dfr(linear_lognormal, "diagnostics", .id = "name") |>
+  kable(digits = c(0, 3, 0, 0, 0, 0),
+        col.names = c("model", "max R-hat", "parameter with max R-hat", "min bulk ESS",
+                      "min tail ESS", "divergent transitions"))
+```
+
+## Population-level slopes
+
+Posterior means and 95% intervals, in ms of median RT per SD of the predictor. Colors and rows as in the goal C slopes plot.
+
+```{r linear-lognormal-slopes, fig.height = 3.5, fig.width = 11}
+linear_lognormal_population <- map_dfr(linear_lognormal, "population", .id = "name") |>
+  left_join(linear_lognormal_specs, by = "name") |>
+  mutate(term = str_remove(term, "^eta_"), variable = str_remove(term, "_z$"))
+stopifnot(all(linear_lognormal_population$variable %in% c("Intercept", names(PREDICTOR_ROLES))))
+
+linear_lognormal_population |>
+  filter(term != "Intercept") |>
+  mutate(role = factor(PREDICTOR_ROLES[variable], levels = BINNED_PREDICTORS$role),
+         own_scale = case_when(role == "predictability" ~ pred_scale,
+                               role == "frequency" ~ freq_scale,
+                               role == "length" ~ len_scale)) |>
+  ggplot(aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = predictors_label, color = own_scale)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(size = 0.3, linewidth = 0.8) +
+  facet_wrap(~ role, scales = "free_x", ncol = 3) +
+  scale_color_manual(values = SCALE_COLORS) +
+  labs(x = "slope (ms of median RT per SD of predictor; posterior mean, 95% interval)", y = NULL,
+       color = "predictor's scale")
+```
+
+<details><summary>Table of all population-level effects, by-child SDs and residual SDs</summary>
+
+```{r linear-lognormal-tables}
+linear_lognormal_population |>
+  select(predictors_label, term, Estimate, Est.Error, Q2.5, Q97.5) |>
+  arrange(predictors_label) |>
+  kable(digits = 3, col.names = c("predictor scales", "term", "estimate", "SE", "2.5%", "97.5%"))
+map_dfr(linear_lognormal, "variance", .id = "name") |>
+  left_join(linear_lognormal_specs, by = "name") |>
+  select(predictors_label, term, Estimate, Est.Error, Q2.5, Q97.5) |>
+  arrange(predictors_label) |>
+  kable(digits = 3, col.names = c("predictor scales", "SD", "estimate", "SE", "2.5%", "97.5%"))
+```
+
+</details>
+
+## Posterior predictions against the data
+
+As in goal C, with the linear-lognormal models as a third column next to the pre-registered ones.
+
+```{r linear-lognormal-binned-setup}
+all_c_binned <- map_dfr(c(goal_c, linear_lognormal), "binned", .id = "name") |>
+  left_join(all_c_specs, by = "name") |>
+  left_join(goal_c_observed, by = c("role", "bin"))
+stopifnot(n_distinct(all_c_binned$name) == 24)
+```
+
+### Predictability
+
+```{r linear-lognormal-binned-predictability, fig.height = 6.5, fig.width = 11}
+plot_binned("predictability", all_c_binned)
+```
+
+### Frequency
+
+```{r linear-lognormal-binned-frequency, fig.height = 6.5, fig.width = 11}
+plot_binned("frequency", all_c_binned)
+```
+
+### Length
+
+```{r linear-lognormal-binned-length, fig.height = 6.5, fig.width = 11}
+plot_binned("length", all_c_binned)
+```
+
+## Predicted RT distributions
+
+The observed RT distribution (black) against `r settings$n_yrep_draws` simulated data sets from each linear-lognormal model. Unlike the Gaussian models, these can't simulate RTs below 0 ms.
+
+```{r linear-lognormal-no-negative}
+stopifnot(all(map_dbl(linear_lognormal, "prop_negative") == 0))
+```
+
+```{r linear-lognormal-density, fig.height = 5.5, fig.width = 10}
+map_dfr(linear_lognormal, "yrep_density", .id = "name") |>
+  left_join(linear_lognormal_specs, by = "name") |>
+  ggplot(aes(x = rt, y = density)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_line(aes(group = draw), color = SERIES_COLORS[3], alpha = 0.3, linewidth = 0.4) +
+  geom_line(data = observed_density, color = OBSERVED_COLOR, linewidth = 0.6) +
+  facet_wrap(~ predictors_label, ncol = 4, labeller = label_wrap_gen(30)) +
+  labs(x = "RT (ms)", y = "density") +
+  theme(strip.text = element_text(size = 8))
+```
+
+## Model comparison (PSIS-LOO)
+
+All 24 models ranked together, against the best.
+
+```{r linear-lognormal-loo}
+all_c_loos <- map(c(goal_c, linear_lognormal), "loo")
+stopifnot(length(all_c_loos) == 24, !any(map_lgl(all_c_loos, is.null)))
+all_pareto <- imap_dfr(all_c_loos, \(l, name) tibble(
+  name = name,
+  max_pareto_k = max(l$diagnostics$pareto_k),
+  n_high_k = sum(l$diagnostics$pareto_k > 0.7)
+))
+all_loo_table <- loo_compare(all_c_loos) |>
+  as_tibble(rownames = "name") |>
+  left_join(all_c_specs, by = "name") |>
+  left_join(all_pareto, by = "name")
+best_overall <- all_loo_table$name[1]
+```
+
+The best of the 24 is `r best_overall`; the best pre-registered model is `r best_model`. The linear-lognormal models' highest Pareto $k$ is `r round(max(filter(all_pareto, name %in% linear_lognormal_specs$name)$max_pareto_k), 2)`, and `r sum(filter(all_pareto, name %in% linear_lognormal_specs$name)$n_high_k)` of their observations have $k$ > 0.7.
+
+```{r linear-lognormal-loo-table}
+all_loo_table |>
+  select(rt_label, predictors_label, elpd_diff, se_diff, elpd_loo, se_elpd_loo, p_loo,
+         max_pareto_k, n_high_k) |>
+  mutate(across(c(elpd_diff, se_diff, elpd_loo, se_elpd_loo, p_loo), \(x) round(as.numeric(x), 1)),
+         max_pareto_k = round(max_pareto_k, 2)) |>
+  kable(col.names = c("RT scale", "predictor scales", "ELPD difference", "SE of difference",
+                      "ELPD", "SE", "p_loo", "max Pareto k", "observations with k > 0.7"))
+```
+
+### Link against noise
+
+Each linear-lognormal model is compared with the two pre-registered models that have the same predictor scales:
+
+- with the lognormal model, which has the same noise but a log link: this compares the **links**;
+- with the Gaussian model, which has the same identity link but Gaussian noise: this compares the **noise distributions**.
+
+The difference is the linear-lognormal model's ELPD minus the other model's, so positive favors the linear-lognormal model. SEs are from the pointwise differences, as for the matched pairs above.
+
+```{r linear-lognormal-pairs, fig.height = 4, fig.width = 10}
+all_pointwise_elpd <- map(all_c_loos, \(l) l$pointwise[, "elpd_loo"])
+link_noise_pairs <- linear_lognormal_specs |>
+  select(linear_lognormal_name = name, predictors_label) |>
+  cross_join(tibble(comparison = c("link: identity − log (both lognormal noise)",
+                                   "noise: lognormal − Gaussian (both identity link)"),
+                    other_rt = c("log", "linear"))) |>
+  mutate(other_name = str_replace(linear_lognormal_name, fixed("rt-linear_lognormal_"),
+                                  str_c("rt-", other_rt, "_")),
+         differences = map2(linear_lognormal_name, other_name,
+                            \(a, b) all_pointwise_elpd[[a]] - all_pointwise_elpd[[b]]),
+         elpd_diff = map_dbl(differences, sum),
+         se_diff = map_dbl(differences, \(d) sqrt(length(d)) * sd(d))) |>
+  select(-differences)
+stopifnot(nrow(link_noise_pairs) == 16, all(link_noise_pairs$other_name %in% goal_c_specs$name))
+
+link_noise_pairs |>
+  ggplot(aes(x = elpd_diff, xmin = elpd_diff - 2 * se_diff, xmax = elpd_diff + 2 * se_diff,
+             y = predictors_label)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(color = SERIES_COLORS[1], size = 0.3, linewidth = 0.8) +
+  facet_wrap(~ comparison, scales = "free_x") +
+  scale_x_continuous(expand = expansion(mult = 0.1)) +
+  labs(x = "ELPD(linear-lognormal) − ELPD(other model), ±2 SE", y = "predictor scales")
+
+link_noise_pairs |>
+  select(comparison, linear_lognormal_name, other_name, elpd_diff, se_diff) |>
+  kable(digits = 1, col.names = c("comparison", "linear-lognormal model", "other model",
+                                  "ELPD difference", "SE"))
+```
