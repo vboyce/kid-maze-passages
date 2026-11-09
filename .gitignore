@@ -52,3 +52,6 @@ presentations/*
 
 # Identifiable participant data: never commit
 **/identifiable/
+
+# Compiled Stan model (cmdstanr writes the binary next to the .stan file)
+analysis/guessing_hmm_pooled
