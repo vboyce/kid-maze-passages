@@ -18,7 +18,7 @@
 #   sessions.csv, maze.csv, exit_survey.csv,
 #   parent_feedback.csv (hand-coded categories only, no raw parent text),
 #   passages.csv (the two stories, one row per word, from
-#   experiment/src/passages.js),
+#   experiment/expt1/src/passages.js),
 #   collection_date_range.csv (first and last session date, one row)
 #
 # Identifiable information in the raw export, and what happens to it:
@@ -414,7 +414,7 @@ stopifnot(nrow(sessions_clean) == nrow(responses), !anyNA(sessions_clean))
 
 # ---- Exit survey (children's answers; one row per session) ------------------
 
-# Question order is from experiment/src/survey.js.
+# Question order is from experiment/expt1/src/survey.js.
 EXIT_QUESTIONS <- c(
   Q0 = "confusing",      # Was there anything confusing or tricky?
   Q1 = "length",         # How was the length of the study? One longer topic or more shorter topics?

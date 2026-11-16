@@ -4,7 +4,7 @@ export { passages };
 import { PRACTICE_DISTRACTORS } from "./practice_distractors.js";
 
 const IMAGE_BASE_URL =
-  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/";
+  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1/assets/images/";
 
 // Practice sentences — 3-level guided progression.
 // Instructions text is placeholder; finalize before launch.

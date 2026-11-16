@@ -6,7 +6,7 @@ export function buildThanksTrial() {
     type: HtmlButtonResponsePlugin,
     stimulus:
       `<h2>Thanks for reading!</h2>` +
-      `<img src="https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/115176-703930484_tiny-ezgif.com-video-to-gif-converter.gif"` +
+      `<img src="https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1_adult/assets/images/115176-703930484_tiny-ezgif.com-video-to-gif-converter.gif"` +
       ` alt="Penguins celebrating" style="width:40%;max-height:25vh;object-fit:contain;display:block;margin:8px auto;">`,
     choices: ["Continue"],
     button_html: ['<button class="jspsych-btn">%choice%</button>'],

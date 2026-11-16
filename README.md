@@ -12,7 +12,7 @@ starting from its kid-maze demo.
 
 | Folder | What's in it |
 |---|---|
-| `experiment/` | The jsPsych experiment (source, styles, assets, vitest tests) |
+| `experiment/<expt>/` | One jsPsych experiment per folder (source, styles, assets, vitest tests): `expt1/` is the child study as run on CHS, `expt1_adult/` is the adult version |
 | `stimuli/source/` | Stimulus texts, distractor-generator parameters, images and source articles, as used in expt 1 |
 | `stimuli/hand-coded/` | Hand review of the generated distractors |
 | `stimuli/generated/` | Stimulus files built from the above |
@@ -45,7 +45,7 @@ Raw and hand-coded participant data live in `data/identifiable/`, which is not i
 
 ## Running things
 
-- Experiment tests: `./script/test_fast` (vitest in `experiment/`; run `npm install` there first).
+- Experiment tests: `./script/test_fast` (vitest in each `experiment/<expt>/`; run `npm ci` in each first).
 - Import: `Rscript analysis/import_data.R` reads `data/identifiable/` and rewrites
   `data_clean/`.
 - Model data and fits: `Rscript analysis/make_model_data.R` writes `data_clean/model_data.csv`;

@@ -1,8 +1,10 @@
 # kid-maze-passages
 
-Expt 1 of kid-maze: an A-maze reading study with children on Children Helping
-Science (CHS). Data collection is over. The commit tagged `expt1-as-run` is the
-repo as it was when the study ran; expt 2 is being built in `jspsych-maze`.
+Kid-maze: A-maze reading studies with children on Children Helping Science
+(CHS). Expt 1's data collection is over; the commit tagged `expt1-as-run` is the
+repo as it was when it ran. Expt 2 lives here too. Its maze task comes from
+`jspsych-maze`, an unreleased package that is the source of truth for the task
+code: fix task code there, and include a copy of it here for the experiment to use.
 
 ## Folder types
 
@@ -12,7 +14,7 @@ by the task.
 
 | Folder | Type |
 |---|---|
-| `experiment/` | experiment (except the generated `src/passages.js`, `src/practice_distractors.js`) |
+| `experiment/<expt>/` (`expt1/`, `expt1_adult/`) | experiment (except the generated `src/passages.js`, `src/practice_distractors.js`, and `packaged/`) |
 | `stimuli-build/` | pipeline |
 | `stimuli/source/`, `stimuli/hand-coded/` | readonly |
 | `stimuli/generated/` | generated |
@@ -42,7 +44,8 @@ These rules only load when the session is started in this repo's root.
 
 ## Running things
 
-- Tests (experiment code only): `./script/test_fast`
+- Tests (experiment code only): `./script/test_fast` runs each experiment's vitest suite;
+  a new experiment folder has to be added to its list.
 - Import: `Rscript analysis/import_data.R` (reads `data/identifiable/`, so the user runs it,
   in their own terminal; it rewrites `data_clean/`, diff against git)
 - Reports: see the render command at the top of each `analysis/*.Rmd`

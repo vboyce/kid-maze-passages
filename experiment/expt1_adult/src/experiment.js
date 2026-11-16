@@ -72,7 +72,7 @@ export async function run({ assetPaths, input = {}, environment, title, version 
   // through to the wrap-up trials pushed after it.
   const mainTimeline = [];
 
-  const BASE = "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/";
+  const BASE = "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1_adult/assets/images/";
   const passageImages = passages.flatMap((p) =>
     p.sentences.map((s) => s.img).filter(Boolean).map((f) => BASE + f)
   );

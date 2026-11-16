@@ -1,5 +1,5 @@
 """
-Build experiment/src/passages.js from annotated passage text files.
+Build experiment/expt1/src/passages.js from annotated passage text files.
 
 Passage file format (one sentence per line):
   - Sentence lines: plain text, one sentence each
@@ -27,7 +27,7 @@ Generate distractor generator input CSV:
   python stimuli-build/build_stimuli.py ... --gen-csv stimuli/generated/distractor_input.csv
 
 Output:
-  experiment/src/passages.js  (or --output PATH)
+  experiment/expt1/src/passages.js  (or --output PATH)
 """
 
 import argparse
@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUTPUT = PROJECT_ROOT / "experiment" / "src" / "passages.js"
+DEFAULT_OUTPUT = PROJECT_ROOT / "experiment" / "expt1" / "src" / "passages.js"
 
 
 def parse_passage(path):
@@ -248,7 +248,7 @@ def main():
     parser.add_argument(
         "--output",
         default=DEFAULT_OUTPUT,
-        help="Output JS file (default: experiment/src/passages.js in the repo)",
+        help="Output JS file (default: experiment/expt1/src/passages.js in the repo)",
     )
     parser.add_argument(
         "--distractors",

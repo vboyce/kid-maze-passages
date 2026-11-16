@@ -1,7 +1,7 @@
 import HtmlButtonResponsePlugin from "@jspsych/plugin-html-button-response";
 
 const IMAGE_BASE_URL =
-  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/";
+  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1/assets/images/";
 
 // Wrap assent stimulus in a narrow centered column so it doesn't span the full screen width.
 function assentStimulus(html) {

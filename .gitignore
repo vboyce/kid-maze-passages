@@ -1,7 +1,7 @@
 # Node / build tooling
-experiment/node_modules/
-experiment/.jspsych-builder/
-experiment/packaged/
+experiment/*/node_modules/
+experiment/*/.jspsych-builder/
+experiment/*/packaged/
 
 # jspsych-builder / esbuild packaging output
 *.zip

@@ -25,7 +25,7 @@ exit_survey <- read_csv(here("data_clean", "exit_survey.csv"),
 
 PARENT_FLAGS <- c("parent_study_notes_positive", "parent_confusing", "parent_boring",
                   "parent_too_long", "parent_too_cheap")
-# Question wording is from experiment/src/survey.js.
+# Question wording is from experiment/expt1/src/survey.js.
 CHILD_QUESTIONS <- c(
   confusing = "Was there anything confusing or tricky?",
   length = "How was the length of the study? One longer topic or more shorter topics?",

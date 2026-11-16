@@ -6,16 +6,16 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
 
 ## Affects how expt-1 data should be analyzed
 
-- [ ] **`cumrt` excludes the 150 ms key-release guard.** After a mistake, `handleMistake` waits 150 ms before listening again (`experiment/src/maze.js:331`), but doesn't add it to `cumrt`. So `cumrt` undercounts by 150 ms per mistake on that word. The 500 ms error delay *is* included. (jspsych-maze now has an `error_guard` parameter that is counted in `cumrt`.)
-- [ ] **Some RTs are 0–5 ms: a second, already-queued keypress counted as the answer to the next word.** In the 10-13-2026 export, 140 passage selections have RT ≤ 5 ms (16 of them exactly 0), in 24 sessions (s183 alone has 38). After a *correct* selection, `afterResponse` installs the next listener immediately (`experiment/src/maze.js:367`). The 150 ms gap only follows mistakes (`maze.js:331`). jsPsych's `allow_held_key: false` only blocks the *same* key while it's held. So if a child presses both keys at once, or rolls from one to the other, the second keydown is still waiting in the browser's event queue when the new listener starts. It gets counted as the response to the next word, before the child could have seen it. Evidence: 124 of the 125 such selections that aren't the first word of a sentence used the opposite key from the press that completed the previous word, against 51.5% for RTs of 200–5000 ms. The other 15 are first words of a sentence, presumably a key queued from the end of the previous sentence. The RT exclusion (< 100 ms) drops these from RT analyses, but they still count toward accuracy. Fix in jspsych-maze: add the guard after correct selections too, or ignore keydowns whose `event.timeStamp` is earlier than when the listener was installed.
-- [ ] **`passage` is the presentation position (1 or 2), not the topic.** The topic has to be recovered from `words` or `sentence` (`experiment/src/timeline.js:37`).
+- [ ] **`cumrt` excludes the 150 ms key-release guard.** After a mistake, `handleMistake` waits 150 ms before listening again (`experiment/expt1/src/maze.js:331`), but doesn't add it to `cumrt`. So `cumrt` undercounts by 150 ms per mistake on that word. The 500 ms error delay *is* included. (jspsych-maze now has an `error_guard` parameter that is counted in `cumrt`.)
+- [ ] **Some RTs are 0–5 ms: a second, already-queued keypress counted as the answer to the next word.** In the 10-13-2026 export, 140 passage selections have RT ≤ 5 ms (16 of them exactly 0), in 24 sessions (s183 alone has 38). After a *correct* selection, `afterResponse` installs the next listener immediately (`experiment/expt1/src/maze.js:367`). The 150 ms gap only follows mistakes (`maze.js:331`). jsPsych's `allow_held_key: false` only blocks the *same* key while it's held. So if a child presses both keys at once, or rolls from one to the other, the second keydown is still waiting in the browser's event queue when the new listener starts. It gets counted as the response to the next word, before the child could have seen it. Evidence: 124 of the 125 such selections that aren't the first word of a sentence used the opposite key from the press that completed the previous word, against 51.5% for RTs of 200–5000 ms. The other 15 are first words of a sentence, presumably a key queued from the end of the previous sentence. The RT exclusion (< 100 ms) drops these from RT analyses, but they still count toward accuracy. Fix in jspsych-maze: add the guard after correct selections too, or ignore keydowns whose `event.timeStamp` is earlier than when the listener was installed.
+- [ ] **`passage` is the presentation position (1 or 2), not the topic.** The topic has to be recovered from `words` or `sentence` (`experiment/expt1/src/timeline.js:37`).
 - [ ] **Practice maze trials have no `passage`/`sentence` fields.** `analysis/parse_responses.R:39` relies on this to flag practice.
-- [ ] **Stop and pause aren't recorded.** Pressing Stop, and the times of pausing and resuming, leave no trace in the data (`experiment/src/controls.js`).
+- [ ] **Stop and pause aren't recorded.** Pressing Stop, and the times of pausing and resuming, leave no trace in the data (`experiment/expt1/src/controls.js`).
 - [ ] **Distractors for the spelled-out numbers were matched to the digits.** In item 3, "forty"/"nine" got "joke"/"wish", and in item 4 "three" got "lose". The text was changed from digits to words (commit 4096a25) after distractors were generated, and the distractors were never regenerated. `stimuli/distractors_review.csv` still shows `prefix` "40"/"9"/"3" for these rows. This might matter for RT/accuracy on those words.
 
 ## Stimulus pipeline (only matters if the stimuli are ever regenerated)
 
-- [ ] **`build_stimuli.py` doesn't write the `topic` field.** It was added to `experiment/src/passages.js` by hand (commit 0fd20fd) and is used by the experiment, so rebuilding `passages.js` drops it.
+- [ ] **`build_stimuli.py` doesn't write the `topic` field.** It was added to `experiment/expt1/src/passages.js` by hand (commit 0fd20fd) and is used by the experiment, so rebuilding `passages.js` drops it.
 - [ ] **`build_stimuli.py --distractors` needs `--practice`.** `stimuli/generated/distractors.csv` contains the practice rows (items 50–52), so without `--practice` it exits with "no matching sentence" (`build_stimuli.py:159-164`). The usage examples omit it (`build_stimuli.py:13-20`, `generate_distractors.py:81`), and name files that don't exist (`dino_draft_2.txt`, `whale_draft_1.txt`).
   - 2026-11-02 reorg: the `build_stimuli.py` docstring examples now use the real files and include `--practice`; the `--practice` exit behavior is unchanged.
 - [ ] **`generate_stimuli.py` is superseded.** It skips the review step and would overwrite the curated `stimuli/generated/distractors.csv`. It also ignores `stimuli/source/params.txt` (`num_to_test` 300 vs 100). Delete it; `generate_distractors.py` + review + `explode_distractors.py --collapse` + `build_stimuli.py` is the real workflow.
@@ -23,10 +23,10 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
 - [ ] **Stale and orphaned stimulus files:**
   - `stimuli/generated/distractor_input.csv` still has "about 40 feet ... 9 tons".
   - `stimuli/generated/distractors.csv` item 4 says "about 3 feet".
-  - `stimuli/generated/practice_distractor_input.csv` and `stimuli/generated/practice_distractors.csv` aren't written by any script, and their distractors don't match what's live in `experiment/src/practice_distractors.js`.
+  - `stimuli/generated/practice_distractor_input.csv` and `stimuli/generated/practice_distractors.csv` aren't written by any script, and their distractors don't match what's live in `experiment/expt1/src/practice_distractors.js`.
 - [ ] **The generated-file headers disagree** on which script to re-run (`passages.js:2` vs `practice_distractors.js:1-2` vs `stimuli.js:1`).
   - 2026-11-02 reorg: `build_stimuli.py` now writes "Re-run stimuli-build/build_stimuli.py" in both headers, and `stimuli.js:1` says the same. The generated `passages.js` / `practice_distractors.js` keep their old headers until they're rebuilt.
-- [ ] **Practice text is duplicated by hand.** `experiment/src/stimuli.js:12-60` copies the practice sentences from `stimuli/source/practice.txt`, and the level-1 word tips (`stimuli.js:30-31`) name the current distractors ("vary", "help"). They go stale if the distractors are regenerated.
+- [ ] **Practice text is duplicated by hand.** `experiment/expt1/src/stimuli.js:12-60` copies the practice sentences from `stimuli/source/practice.txt`, and the level-1 word tips (`stimuli.js:30-31`) name the current distractors ("vary", "help"). They go stale if the distractors are regenerated.
 - [ ] **Absolute paths:** `generate_distractors.py:25` and `stimuli/source/params.txt:10-11` (to maze-distractor-generator), and `analyze_passage.py:6`.
   - 2026-11-02 reorg: fixed in `generate_distractors.py` and `analyze_passage.py` (both now find `../maze-distractor-generator` relative to the repo, and exit if it's missing). `stimuli/source/params.txt` still has absolute paths.
 - [ ] **Depends on an unpinned sibling checkout of maze-distractor-generator.** That repo has since changed (on its `docs-update` branch):
@@ -39,17 +39,17 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
 - [ ] **Dead code:** `explode_distractors.py:86-88` (`first_prefix`, `first_word`, "# Actually:") and `:66,78` (`sentence_meta`); explode mode is redundant now that the generator writes the review file.
 - [ ] **`analyze_passage.py:120`** labels output "GPT-2" whatever `--model` is.
 - [ ] **No `requirements.txt`/`.venv` here.** The Python scripts run under the generator's venv; say so, or add one.
-- [ ] **`stimuli/source/images/` vs `experiment/assets/images/`:** the 29 shared images differ byte-wise (the assets copies have EXIF stripped). Document which is canonical.
+- [ ] **`stimuli/source/images/` vs `experiment/expt1/assets/images/`:** the 29 shared images differ byte-wise (the assets copies have EXIF stripped). Document which is canonical.
 
 ## Experiment code
 
-- [ ] `console.log(trial_data)` on every maze trial (`experiment/src/maze.js:311`). It is in the CHS bundle (`chs_output/experiment.js`).
+- [ ] `console.log(trial_data)` on every maze trial (`experiment/expt1/src/maze.js:311`). It is in the CHS bundle (`chs_output/experiment.js`).
 - [ ] Stale TODO/placeholder comments on text that's final:
-  - `experiment/src/instructions.js:1`
-  - `experiment/src/stimuli.js:10,19,43,57`
-  - `experiment/src/experiment.js:50` (sendBeacon; not needed on CHS)
-- [ ] `experiment/src/instructions.js:52` refers to a `WRONG_HINT_PREFIX` that doesn't exist.
-- [ ] `experiment/src/instructions.js:37`: `DONE` is unused.
+  - `experiment/expt1/src/instructions.js:1`
+  - `experiment/expt1/src/stimuli.js:10,19,43,57`
+  - `experiment/expt1/src/experiment.js:50` (sendBeacon; not needed on CHS)
+- [ ] `experiment/expt1/src/instructions.js:52` refers to a `WRONG_HINT_PREFIX` that doesn't exist.
+- [ ] `experiment/expt1/src/instructions.js:37`: `DONE` is unused.
 - [ ] **Images not preloaded in production.**
   - `experiment_chs.js:28` preloads consent, practice and passage images, but not `INSTRUCTION_IMAGES` (keyboard, owl) or the penguin gif (`survey.js:9`).
   - `experiment.js:81` preloads a confetti gif that nothing uses.
@@ -61,7 +61,7 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
   - `experiment.js:75`
   - `survey.js:9`
 
-  The images must stay on `main` at `experiment/assets/images/` for the live study to work.
+  The images must stay on `main` at `experiment/expt1/assets/images/` for the live study to work.
 - [ ] **`experiment.js` (dev) has drifted from `experiment_chs.js` (production).**
   - It calls `buildConsentTimeline(chsRecord)` without `jsPsych` (`experiment.js:96` vs `experiment_chs.js:81`).
   - It doesn't add `study-active` or `button_html`.
@@ -71,7 +71,7 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
   - `correct`/`distractor` share the pretty_name "Stimulus" and a vague description (`maze.js:9-20`).
   - The key badges are hard-coded "E"/"I" (`maze.js:179-180`).
   - Typo "splint" (`maze_helper.js:6`).
-- [ ] `chart.js` is in `experiment/package.json` but never imported.
+- [ ] `chart.js` is in `experiment/expt1/package.json` but never imported.
 - [ ] Untested: `experiment.js`, `experiment_chs.js`, `instructions.js`, `stimuli.js`, `buildParentDebrief`.
 
 ## Repo and infrastructure

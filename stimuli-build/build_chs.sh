@@ -20,7 +20,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # esbuild writes source paths relative to the working directory into the
 # bundle's comments, so build from the repo root for reproducible output.
 cd "$REPO_ROOT"
-EXP_DIR="$REPO_ROOT/experiment"
+EXP_DIR="$REPO_ROOT/experiment/expt1"
 OUT_DIR="$REPO_ROOT/chs_output"
 OUT_JS="$OUT_DIR/experiment.js"
 

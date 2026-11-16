@@ -1,7 +1,7 @@
 // TODO: replace with finalized kid-friendly text before launch
 
 const IMAGE_BASE_URL =
-  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/";
+  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1_adult/assets/images/";
 
 export const INSTRUCTIONS =
   "<h2>We have a fun way to read!</h2>" +

@@ -4,7 +4,7 @@ import HtmlKeyboardResponsePlugin from "@jspsych/plugin-html-keyboard-response";
 import { ERROR_MESSAGE, REDO_MESSAGE, REDO_MESSAGE_PRACTICE } from "./instructions.js";
 
 const IMAGE_BASE_URL =
-  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/assets/images/";
+  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1/assets/images/";
 
 function imageTrial(img, credit, aboveText = null) {
   return {

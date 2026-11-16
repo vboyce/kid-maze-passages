@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Runs the project's unit test suite: the jspsych experiment's vitest tests.
+# Runs the project's unit test suite: each jspsych experiment's vitest tests.
 # (The R import script checks itself with inline stopifnot()s as it runs.)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 trap 'rc=$?; command -v prove_it >/dev/null 2>&1 && prove_it record --name fast-tests --result $rc' EXIT
 
-echo "== experiment (vitest) =="
-(cd experiment && npm test -- run)
+# One self-contained npm project per experiment; list each one so a missing
+# folder fails here instead of being skipped.
+for expt in expt1 expt1_adult; do
+  echo "== experiment/$expt (vitest) =="
+  (cd "experiment/$expt" && npm test -- run)
+done
