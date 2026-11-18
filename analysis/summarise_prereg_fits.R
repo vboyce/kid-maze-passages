@@ -7,6 +7,7 @@
 #
 #   Rscript analysis/summarise_prereg_fits.R      # goal B and C (25 fits)
 #   Rscript analysis/summarise_prereg_fits.R d    # goal D (34 fits)
+#   Rscript analysis/summarise_prereg_fits.R x    # exploratory predictor-source fits (12)
 #
 # A summary is remade only if its fit file, the data, the word bins, or the
 # settings below changed since it was made. Otherwise it is skipped.
@@ -21,6 +22,11 @@
 #   prop_negative share of simulated RTs below 0 ms
 #   loo           the PSIS-LOO saved in the fit (NULL for goal B)
 #   provenance    hashes and settings, checked by the report and on rerun
+# A predictor-source summary (`x`: x_full_predictors_linear_lognormal and the
+# x_lm_* models in analysis/models/exploratory/, into
+# analysis/models/exploratory_summaries/) has diagnostics, formula, priors,
+# population, variance, loo and provenance. Its data_md5 is that of the fit's
+# own data file: data_clean/lm_model_data_<set>.csv for an x_lm_ model.
 # A goal D summary has only diagnostics, formula, priors, population, variance,
 # loo (NULL for the age-interaction models) and provenance. The two
 # age-interaction models' summaries also have `draws` of their b_ and sigma
@@ -49,6 +55,14 @@ N_GOAL_BC_FITS <- 25
 # its exploratory linear-lognormal version.
 N_GOAL_D_FITS <- 34
 GOAL_D_AGE_NAMES <- c("d_age_interaction", "d_age_interaction_linear_lognormal")
+X_FIT_DIR <- here("analysis", "models", "exploratory")
+X_SUMMARY_DIR <- here("analysis", "models", "exploratory_summaries")
+# The predictor-source models of fit_prereg_models.R (LM_PREDICTOR_SETS there),
+# plus the full-predictors model they are compared with.
+LM_PREDICTOR_SETS <- c("pile", str_c("pythia_", c("14m", "31m", "70m", "160m", "410m", "1b", "1.4b", "2.8b")),
+                       "gpt2_wordfreq")
+X_FIT_NAMES <- c("x_full_predictors_linear_lognormal",
+                 str_c("x_lm_", LM_PREDICTOR_SETS, "_linear_lognormal"))
 
 SETTINGS <- list(
   # Sampler settings every fit must have (fit_prereg_models.R; see prereg_plan.md).
@@ -66,18 +80,19 @@ SETTINGS <- list(
 )
 
 # Stops unless the saved fit has the expected sampler settings and was fit to
-# exactly the rows of model_data that it should have been, in order (so rows
+# exactly the rows of source_data that it should have been, in order (so rows
 # can be matched to words): all of them, or one age half for the goal D half
-# models. Every column of the fit's data is compared: RT, child, story, the
-# z-scored predictors and centered age, so a fit made with old predictors, child
-# IDs or story labels stops here too. Goal C and goal D half models must have
-# their LOO saved.
-check_fit <- function(fit, name, model_data) {
+# models. source_data is model_data.csv, or for an x_lm_ model its
+# lm_model_data_<set>.csv. Every column of the fit's data is compared: RT,
+# child, story, word, story order, the z-scored predictors and centered age, so
+# a fit made with old predictors, child IDs or story labels stops here too.
+# Goal C, goal D half and predictor-source models must have their LOO saved.
+check_fit <- function(fit, name, source_data) {
   if (fit$fit@sim$iter != SETTINGS$expected_iter || fit$fit@sim$warmup != SETTINGS$expected_warmup) {
     stop(sprintf("%s: iter %d / warmup %d, expected %d / %d", name, fit$fit@sim$iter,
                  fit$fit@sim$warmup, SETTINGS$expected_iter, SETTINGS$expected_warmup))
   }
-  expected_data <- expected_fit_data(model_data, names(fit$data))
+  expected_data <- expected_fit_data(source_data, names(fit$data))
   age_half <- str_match(name, "^d_(younger|older)_")[, 2]
   expected_rows <- if (is.na(age_half)) expected_data else filter(expected_data, age_half == !!age_half)
   for (column in names(fit$data)) {
@@ -89,28 +104,32 @@ check_fit <- function(fit, name, model_data) {
       identical(as.character(fit_values), as.character(expected_values))
     }
     if (!same) stop(name, ": the fit's '", column, "' is not the expected '", column,
-                    "' from data_clean/model_data.csv")
+                    "' from its data file")
   }
-  if (str_detect(name, "^(c_|d_younger_|d_older_)") && is.null(fit$criteria$loo)) {
+  if (str_detect(name, "^(c_|d_younger_|d_older_|x_lm_|x_full_predictors)") && is.null(fit$criteria$loo)) {
     stop(name, ": no saved LOO (fit$criteria$loo)")
   }
 }
 
-# model_data with the columns a fit's data can have, made as in
-# read_model_data() in fit_prereg_models.R: each `<predictor>_z` z-scored over
-# all the rows (before any age-half split), and age_c centered on the mean
-# child age, in years. Stops on a fit column it doesn't know how to make.
-expected_fit_data <- function(model_data, fit_columns) {
+# source_data with the columns a fit's data can have, made as in
+# read_model_data(), read_lm_model_data() and add_design_columns() in
+# fit_prereg_models.R: each `<predictor>_z` z-scored over all the rows (before
+# any age-half split), age_c centered on the mean child age, in years,
+# story_order_c (-0.5 read first, 0.5 second) and word_id. Stops on a fit
+# column it doesn't know how to make.
+expected_fit_data <- function(source_data, fit_columns) {
   z_columns <- str_subset(fit_columns, "_z$")
-  unknown <- setdiff(fit_columns, c("rt", "child", "story", "age_c", z_columns))
-  missing_predictors <- setdiff(str_remove(z_columns, "_z$"), names(model_data))
+  unknown <- setdiff(fit_columns, c("rt", "child", "story", "age_c", "story_order_c", "word_id", z_columns))
+  missing_predictors <- setdiff(str_remove(z_columns, "_z$"), names(source_data))
   if (length(unknown) > 0 || length(missing_predictors) > 0) {
     stop("Can't check the fit's columns: ", str_flatten_comma(c(unknown, str_c(missing_predictors, "_z"))))
   }
-  mean_child_age_months <- mean(distinct(model_data, child, age_months)$age_months)
-  model_data |>
+  mean_child_age_months <- mean(distinct(source_data, child, age_months)$age_months)
+  source_data |>
     mutate(across(all_of(str_remove(z_columns, "_z$")), \(x) as.vector(scale(x)), .names = "{.col}_z"),
-           age_c = (age_months - mean_child_age_months) / 12)
+           age_c = (age_months - mean_child_age_months) / 12,
+           story_order_c = if_else(passage == 2, 0.5, -0.5),
+           word_id = str_c(story, sentence, word_position, sep = "_"))
 }
 
 # Mean expected RT of the words in each group, per posterior draw, summarised.
@@ -160,6 +179,42 @@ summarise_fit <- function(fit, bin_groups) {
     yrep_density = map_dfr(seq_len(nrow(yrep)), \(i) rt_density(yrep[i, ]) |> mutate(draw = i)),
     prop_negative = mean(yrep < 0)
   ))
+}
+
+# Summarises each predictor-source fit (X_FIT_NAMES) into X_SUMMARY_DIR. Each
+# is checked against its own data file; only the basics are kept (no posterior
+# predictions), since the report compares their LOO and population effects.
+summarise_predictor_source_fits <- function(model_data) {
+  fit_files <- file.path(X_FIT_DIR, str_c(X_FIT_NAMES, ".rds"))
+  missing <- X_FIT_NAMES[!file.exists(fit_files)]
+  if (length(missing) > 0) stop("Missing predictor-source fits in ", X_FIT_DIR, ": ", str_flatten_comma(missing))
+  dir.create(X_SUMMARY_DIR, showWarnings = FALSE)
+  for (name in X_FIT_NAMES) {
+    fit_file <- file.path(X_FIT_DIR, str_c(name, ".rds"))
+    summary_file <- file.path(X_SUMMARY_DIR, str_c(name, ".rds"))
+    predictor_set <- str_match(name, "^x_lm_(.+)_linear_lognormal$")[, 2]
+    data_file <- if (is.na(predictor_set)) DATA_FILE else
+      here("data_clean", str_c("lm_model_data_", predictor_set, ".csv"))
+    provenance <- list(fit_md5 = unname(tools::md5sum(fit_file)),
+                       data_md5 = unname(tools::md5sum(data_file)),
+                       settings = SETTINGS)
+    if (file.exists(summary_file) && identical(readRDS(summary_file)$provenance, provenance)) {
+      message(name, ": summary up to date, skipped")
+      next
+    }
+    start <- Sys.time()
+    source_data <- if (is.na(predictor_set)) model_data else read_csv(data_file, show_col_types = FALSE)
+    stopifnot(identical(source_data$rt, model_data$rt), identical(source_data$child, model_data$child))
+    fit <- readRDS(fit_file)
+    check_fit(fit, name, source_data)
+    fit_summary <- summarise_fit_basics(fit)
+    fit_summary$provenance <- provenance
+    saveRDS(fit_summary, summary_file)
+    rm(fit)
+    gc()
+    message(sprintf("%s: summarised in %.1f min", name,
+                    as.numeric(difftime(Sys.time(), start, units = "mins"))))
+  }
 }
 
 main <- function(goal_d) {
@@ -212,5 +267,11 @@ main <- function(goal_d) {
 }
 
 args <- commandArgs(trailingOnly = TRUE)
-if (!(length(args) == 0 || identical(args, "d"))) stop("Usage: Rscript analysis/summarise_prereg_fits.R [d]")
-main(goal_d = identical(args, "d"))
+if (!(length(args) == 0 || identical(args, "d") || identical(args, "x"))) {
+  stop("Usage: Rscript analysis/summarise_prereg_fits.R [d | x]")
+}
+if (identical(args, "x")) {
+  summarise_predictor_source_fits(read_csv(DATA_FILE, show_col_types = FALSE))
+} else {
+  main(goal_d = identical(args, "d"))
+}

@@ -12,6 +12,7 @@ Reports the brms fits made by analysis/fit_prereg_models.R on Engaging, from
 the per-fit summaries made by analysis/summarise_prereg_fits.R (the fits
 themselves take ~15 min to summarise). Run that first:
   Rscript analysis/summarise_prereg_fits.R
+  Rscript analysis/summarise_prereg_fits.R x   # the predictor-source models (last section)
   Rscript -e 'rmarkdown::render("analysis/prereg_models.Rmd", output_dir = "analysis/reports")'
 Stops if a summary is missing, or is stale: its fit file in analysis/models/full/,
 data_clean/model_data.csv, or the word bins (analysis/prereg_bins.R) changed
@@ -716,3 +717,154 @@ link_noise_pairs |>
   kable(digits = 1, col.names = c("comparison", "linear-lognormal model", "other model",
                                   "ELPD difference", "SE"))
 ```
+
+# Exploratory: which language model (predictor sources)
+
+These models are not pre-registered. They ask which source of surprisal and unigram surprisal predicts the children's RTs best. Every model has the same formula, rows and priors; only the predictor values differ:
+
+- **Pythia** (8 sizes, 14m to 2.8b, final checkpoint): contextual surprisal, and the model's own unigram surprisal, estimated by sampling (`analysis/pythia_unigram_surprisal.py`, two seeds combined; `analysis/combine_pythia_unigram.R`);
+- **Pile 5-gram**: Stupid Backoff 5-gram surprisal and Pile unigram surprisal;
+- **GPT-2 small + wordfreq**: the predictors of goal C, with wordfreq's frequency as unigram surprisal, $(9 - \text{zipf}) \log_2 10$ bits.
+
+The formula (linear-lognormal, as in the previous section) has contextual surprisal residualized on unigram surprisal, so the two are uncorrelated over word positions; unigram surprisal × length; the previous word's residualized surprisal (spillover); and word position in the story × story order. By-child intercepts and slopes, by-word intercepts and story-order slopes (`analysis/make_lm_model_data.R`, `analysis/fit_prereg_models.R`):
+
+```{r predictor-source-load}
+X_FIT_DIR <- here("analysis", "models", "exploratory")
+X_SUMMARY_DIR <- here("analysis", "models", "exploratory_summaries")
+FULL_PREDICTORS_NAME <- "x_full_predictors_linear_lognormal"
+PYTHIA_SIZES <- c("14m", "31m", "70m", "160m", "410m", "1b", "1.4b", "2.8b")
+predictor_sources <- tibble(predictor_set = c("pile", str_c("pythia_", PYTHIA_SIZES), "gpt2_wordfreq")) |>
+  mutate(name = str_c("x_lm_", predictor_set, "_linear_lognormal"),
+         family = case_when(predictor_set == "pile" ~ "Pile 5-gram",
+                            predictor_set == "gpt2_wordfreq" ~ "GPT-2 small + wordfreq",
+                            .default = "Pythia"),
+         source = if_else(family == "Pythia", str_c("Pythia-", str_remove(predictor_set, "^pythia_")), family),
+         source = fct_inorder(source))
+FAMILY_COLORS <- c(Pythia = SERIES_COLORS[[1]], `Pile 5-gram` = SERIES_COLORS[[2]],
+                   `GPT-2 small + wordfreq` = SERIES_COLORS[[3]])
+
+# Reads one predictor-source summary (summarise_prereg_fits.R x), and stops if
+# it is stale: made from another version of the fit file or of its data file.
+read_predictor_source_summary <- function(name) {
+  summary_file <- file.path(X_SUMMARY_DIR, str_c(name, ".rds"))
+  if (!file.exists(summary_file)) {
+    stop(name, ": no summary in ", X_SUMMARY_DIR, ". Run Rscript analysis/summarise_prereg_fits.R x")
+  }
+  fit_summary <- readRDS(summary_file)
+  predictor_set <- str_match(name, "^x_lm_(.+)_linear_lognormal$")[, 2]
+  data_file <- if (is.na(predictor_set)) DATA_FILE else
+    here("data_clean", str_c("lm_model_data_", predictor_set, ".csv"))
+  stale <- c(fit = fit_summary$provenance$fit_md5 != unname(tools::md5sum(file.path(X_FIT_DIR, str_c(name, ".rds")))),
+             data = fit_summary$provenance$data_md5 != unname(tools::md5sum(data_file)))
+  if (any(stale)) {
+    stop(name, ": summary is stale (", str_flatten(names(stale)[stale], ", "),
+         " changed). Run Rscript analysis/summarise_prereg_fits.R x")
+  }
+  fit_summary
+}
+
+predictor_source_summaries <- map(set_names(predictor_sources$name), read_predictor_source_summary)
+full_predictors_summary <- read_predictor_source_summary(FULL_PREDICTORS_NAME)
+# Compared as printed text: brmsformula objects carry their environments, which differ between fits.
+formula_text <- \(f) capture.output(print(f))
+stopifnot(map_lgl(predictor_source_summaries,
+                  \(s) identical(formula_text(s$formula), formula_text(predictor_source_summaries[[1]]$formula))))
+print(predictor_source_summaries[[1]]$formula)
+```
+
+## Convergence
+
+```{r predictor-source-convergence}
+map_dfr(c(predictor_source_summaries, set_names(list(full_predictors_summary), FULL_PREDICTORS_NAME)),
+        "diagnostics", .id = "name") |>
+  kable(digits = c(0, 3, 0, 0, 0, 0),
+        col.names = c("model", "max R-hat", "parameter with max R-hat", "min bulk ESS",
+                      "min tail ESS", "divergent transitions"))
+```
+
+## Model comparison (PSIS-LOO)
+
+Same formula, so the differences are differences between predictor sources. Ranked against the best, ±2 SE of the difference:
+
+```{r predictor-source-loo}
+source_loos <- map(predictor_source_summaries, "loo")
+stopifnot(!any(map_lgl(source_loos, is.null)))
+source_pareto <- imap_dfr(source_loos, \(l, name) tibble(name = name, n_high_k = sum(l$diagnostics$pareto_k > 0.7)))
+source_loo_table <- loo_compare(source_loos) |>
+  as_tibble(rownames = "name") |>
+  mutate(across(-name, as.numeric)) |>
+  left_join(predictor_sources, by = "name") |>
+  left_join(source_pareto, by = "name")
+best_source <- source_loo_table$source[1]
+```
+
+The best predictor source is `r best_source`. `r sum(source_pareto$n_high_k)` observations in all `r nrow(source_pareto)` models have Pareto $k$ > 0.7.
+
+```{r predictor-source-loo-plot, fig.height = 4.5, fig.width = 9}
+# Rows in source order (Pile, Pythia by size, GPT-2), top to bottom, so the
+# Pythia rows read as a size curve.
+source_loo_table |>
+  ggplot(aes(x = elpd_diff, xmin = elpd_diff - 2 * se_diff, xmax = elpd_diff + 2 * se_diff,
+             y = fct_rev(source), color = family)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(size = 0.3, linewidth = 0.8) +
+  scale_color_manual(values = FAMILY_COLORS) +
+  labs(x = str_c("ELPD difference from ", best_source, " (±2 SE)"), y = NULL, color = NULL)
+
+source_loo_table |>
+  select(source, elpd_diff, se_diff, elpd_loo, se_elpd_loo, p_loo, n_high_k) |>
+  kable(digits = 1, col.names = c("predictor source", "ELPD difference", "SE of difference",
+                                  "ELPD", "SE", "p_loo", "observations with k > 0.7"))
+```
+
+For context, the same models against two with other formulas: the full-predictors model (GPT-2 surprisal and probability, wordfreq frequency × length, the previous word's surprisal and frequency × length) and the best of the 24 goal C models (`r best_overall`). These differences mix predictor source and formula.
+
+```{r predictor-source-loo-context}
+context_loos <- c(source_loos,
+                  set_names(list(full_predictors_summary$loo), "full predictors (other formula)"),
+                  set_names(list(c(goal_c, linear_lognormal)[[best_overall]]$loo), "best goal C model"))
+loo_compare(context_loos) |>
+  as_tibble(rownames = "name") |>
+  mutate(across(-name, as.numeric)) |>
+  left_join(select(predictor_sources, name, source), by = "name") |>
+  mutate(model = coalesce(as.character(source), name)) |>
+  select(model, elpd_diff, se_diff, elpd_loo, se_elpd_loo) |>
+  kable(digits = 1, col.names = c("model", "ELPD difference", "SE of difference", "ELPD", "SE"))
+```
+
+## Population-level effects
+
+Posterior means and 95% intervals, in ms of median RT per SD of the predictor. Each source's contextual surprisal is residualized on its own unigram surprisal, so "contextual surprisal" is the part of each source's surprisal that its unigram surprisal doesn't predict, and the unigram term carries the rest.
+
+```{r predictor-source-effects, fig.height = 5, fig.width = 11}
+SOURCE_TERMS <- c(context_surprisal_resid_z = "contextual surprisal (residualized)",
+                  unigram_surprisal_z = "unigram surprisal",
+                  length_z = "length",
+                  `unigram_surprisal_z:length_z` = "unigram surprisal × length",
+                  prev_context_surprisal_resid_z = "previous word's contextual surprisal")
+source_population <- map_dfr(predictor_source_summaries, "population", .id = "name") |>
+  mutate(term = str_remove(term, "^eta_")) |>
+  left_join(predictor_sources, by = "name")
+stopifnot(all(names(SOURCE_TERMS) %in% source_population$term))
+source_population |>
+  filter(term %in% names(SOURCE_TERMS)) |>
+  mutate(term = factor(SOURCE_TERMS[term], levels = SOURCE_TERMS)) |>
+  ggplot(aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = fct_rev(source), color = family)) +
+  geom_vline(xintercept = 0, color = "grey70") +
+  geom_pointrange(size = 0.3, linewidth = 0.8) +
+  facet_wrap(~ term, scales = "free_x", ncol = 5, labeller = label_wrap_gen(22)) +
+  scale_color_manual(values = FAMILY_COLORS) +
+  labs(x = "slope (ms of median RT per SD; posterior mean, 95% interval)", y = NULL, color = NULL) +
+  theme(legend.position = "bottom")
+```
+
+<details><summary>Table of all population-level effects</summary>
+
+```{r predictor-source-effects-table}
+source_population |>
+  select(source, term, Estimate, Est.Error, Q2.5, Q97.5) |>
+  arrange(source) |>
+  kable(digits = 1, col.names = c("predictor source", "term", "estimate", "SE", "2.5%", "97.5%"))
+```
+
+</details>
