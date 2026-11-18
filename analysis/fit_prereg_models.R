@@ -286,9 +286,11 @@ stopifnot(
 # residualized on unigram surprisal (so they're uncorrelated), and one
 # spillover term (the previous word's residualized higher-order surprisal).
 # One model per predictor set of analysis/make_lm_model_data.R: Pythia
-# contextual + unigram surprisal, or Pile 5-gram + unigram surprisal. Same rows
-# as model_data.csv, so LOO is comparable with the models above.
-LM_PREDICTOR_SETS <- c("pile", "pythia_70m", "pythia_410m", "pythia_1.4b")
+# contextual + unigram surprisal (all 8 sizes), Pile 5-gram + unigram surprisal,
+# or GPT-2 surprisal + wordfreq frequency (the goal C predictors). Same rows as
+# model_data.csv, so LOO is comparable with the models above.
+PYTHIA_SIZES <- c("14m", "31m", "70m", "160m", "410m", "1b", "1.4b", "2.8b")
+LM_PREDICTOR_SETS <- c("pile", str_c("pythia_", PYTHIA_SIZES), "gpt2_wordfreq")
 LM_PREDICTOR_COLUMNS <- c("context_surprisal_resid", "unigram_surprisal", "length",
                           "prev_context_surprisal_resid", "word_in_story")
 lm_model_name <- function(predictor_set) str_c("x_lm_", predictor_set, "_linear_lognormal")

@@ -13,7 +13,7 @@
 library(tidyverse)
 library(here)
 
-PYTHIA_UNIGRAM_SIZES <- c("70m", "410m", "1.4b")
+PYTHIA_UNIGRAM_SIZES <- c("14m", "31m", "70m", "160m", "410m", "1b", "1.4b", "2.8b")
 N_SAMPLES <- 10000
 MAX_TOKENS <- 256
 CONTINUATIONS_PER_WORD <- "1024"

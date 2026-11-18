@@ -16,6 +16,9 @@
 #   pythia_<size>  Pythia contextual surprisal (data_clean/pythia_surprisal.csv)
 #                  and Pythia's own unigram surprisal
 #                  (data_clean/pythia_unigram_surprisal.csv)
+#   gpt2_wordfreq  GPT-2 small surprisal and wordfreq's frequency as unigram
+#                  surprisal (data_clean/word_predictors.csv): the predictors of
+#                  the goal C models, in this formula
 #
 #   Rscript analysis/make_lm_model_data.R <set>
 #   Rscript analysis/make_lm_model_data.R pile
@@ -61,8 +64,14 @@ position_predictors <- if (predictor_set == "pile") {
     left_join(bare_words, by = WORD_KEYS) |>
     left_join(unigram, by = "bare_word") |>
     select(-bare_word)
+} else if (predictor_set == "gpt2_wordfreq") {
+  # Zipf = log10(frequency per billion words), so P(word) = 10^(zipf - 9).
+  read_csv(here("data_clean", "word_predictors.csv"), show_col_types = FALSE) |>
+    transmute(story = topic, sentence, word_position,
+              unigram_surprisal = (9 - zipf_frequency) * log2(10),
+              context_surprisal = surprisal)
 } else {
-  stop("Unknown predictor set '", predictor_set, "': expected pile or pythia_<size>")
+  stop("Unknown predictor set '", predictor_set, "': expected pile, pythia_<size> or gpt2_wordfreq")
 }
 stopifnot(nrow(position_predictors) == nrow(bare_words),
           !anyNA(position_predictors),
