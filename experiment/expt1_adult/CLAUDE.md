@@ -8,7 +8,10 @@ distractors, pictures, progress bar and pause/stop; what differs:
 - adult survey (`survey.js`) and debrief instead of the kid exit survey and parent debrief;
 - pause/resume/stop are logged (`controls.js`) and submitted as `control_events`;
 - data go to Proliferate (`submit.js`, `proliferate.js`); a stopped participant is
-  told to return the study instead of being redirected to the completion URL;
+  told to return the study instead of being redirected to the completion URL.
+  Without Proliferate's `experiment_id`/`participant_id` in the URL the upload
+  fails loudly (message to the participant, thrown error); for a local run that
+  shows the data instead of uploading, add `?debug` to the URL;
 - images are bundled with the build (`images.js`), not loaded from GitHub;
 - `maze.js`, `maze_helper.js` and their tests are copies of jspsych-maze's
   `source/src/` (commit a104656, which ignores keypresses made before a word's

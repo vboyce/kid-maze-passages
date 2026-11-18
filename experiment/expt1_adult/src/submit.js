@@ -7,8 +7,8 @@
 //
 // Returns on_finish / on_close handlers for initJsPsych that submit at most once:
 //   - on_finish submits with `submit` (proliferate.submit). Without Proliferate's
-//     URL parameters, proliferate.submit shows the data on the page under a
-//     "Debug mode" heading instead of uploading.
+//     URL parameters, proliferate.submit tells the participant the data wasn't
+//     saved and throws; with ?debug it shows the data instead of uploading.
 //   - on_close (the page is closed early) sends the partial data by beacon,
 //     but only when the page has experiment_id and participant_id.
 //
@@ -19,7 +19,7 @@
 //   search                -> window.location.search
 //   wasStopped()          -> true if the participant used Stop study
 //   showReturnMessage()   -> tells a stopped participant to return the study on Prolific
-const PROLIFERATE_COMPLETE_URL = "https://proliferate.alps.science/experiment/{exp_id}/complete";
+import { proliferateCompleteUrl, proliferateIds } from "./proliferate.js";
 
 export function makeSubmitHandlers({ getPayload, submit, sendBeacon, search, wasStopped, showReturnMessage }) {
   let submitted = false;
@@ -33,15 +33,13 @@ export function makeSubmitHandlers({ getPayload, submit, sendBeacon, search, was
 
   function on_close() {
     if (submitted) return;
-    const params = new URLSearchParams(search);
-    const experiment_id = params.get("experiment_id");
-    const participant_id = params.get("participant_id");
+    const { experiment_id, participant_id } = proliferateIds(search);
     if (!experiment_id || !participant_id) return;
     submitted = true;
     const formData = new FormData();
     formData.append("data", JSON.stringify(getPayload()));
     formData.append("participant_id", participant_id);
-    sendBeacon(PROLIFERATE_COMPLETE_URL.replace("{exp_id}", experiment_id), formData);
+    sendBeacon(proliferateCompleteUrl(experiment_id), formData);
   }
 
   return { on_finish, on_close };
