@@ -1,7 +1,5 @@
-// TODO: replace with finalized kid-friendly text before launch
-
-const IMAGE_BASE_URL =
-  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1_adult/assets/images/";
+// Kid text as expt 1 ran it, minus the lines addressed to parents.
+import { IMAGE_BASE_URL } from "./images.js";
 
 export const INSTRUCTIONS =
   "<h2>We have a fun way to read!</h2>" +
@@ -11,8 +9,7 @@ export const INSTRUCTIONS =
 
   `<img src="${IMAGE_BASE_URL}keyboard_hand.jpg"` +
   ` alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;object-fit:contain;display:block;margin:16px auto;">` +
-  "<p>If you pick the wrong word, you'll see <b class='feedback-error'>\"Oops! Wait a moment...\"</b>. That's okay, just wait until you see <b class='feedback-redo'>\"Try again!\"</b> to pick the correct word.</p>" +
-  "<p><b>Parents:</b> Please help your child find the E, I, and spacebar keys if needed! You can help them get set up in these warm-up sentences.</p>";
+  "<p>If you pick the wrong word, you'll see <b class='feedback-error'>\"Oops! Wait a moment...\"</b>. That's okay, just wait until you see <b class='feedback-redo'>\"Try again!\"</b> to pick the correct word.</p>";
   
 
 
@@ -24,7 +21,7 @@ export const preStoriesHtml = (topic1, topic2) =>
   `<img src="${IMAGE_BASE_URL}keyboard_hand.jpg"` +
   ` alt="Hands on a keyboard with E and I highlighted" style="width:70%;max-height:40vh;object-fit:contain;display:block;margin:16px auto;">` +
   "<p>Try to go fast, but it's okay if you make a mistake — you can try again!</p>" +
-  "<p><b>Parents:</b> Please let your child respond on their own! If you need to pause, press the pause button in the top right.</p>" +
+  "<p>If you need to pause, press the pause button in the top right.</p>" +
   `<p>Ready to read about <b>${topic1}</b>? Let's go!</p>`;
 
 export const betweenPassagesHtml = (topic) =>

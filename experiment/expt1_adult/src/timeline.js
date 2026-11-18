@@ -2,9 +2,7 @@ import MazePlugin from "./maze.js";
 import HtmlButtonResponsePlugin from "@jspsych/plugin-html-button-response";
 import HtmlKeyboardResponsePlugin from "@jspsych/plugin-html-keyboard-response";
 import { ERROR_MESSAGE, REDO_MESSAGE, REDO_MESSAGE_PRACTICE } from "./instructions.js";
-
-const IMAGE_BASE_URL =
-  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1_adult/assets/images/";
+import { IMAGE_BASE_URL } from "./images.js";
 
 function imageTrial(img, credit, aboveText = null) {
   return {

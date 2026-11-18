@@ -3,7 +3,7 @@
  * tokens are defined by the regular expression used to
  * split the string.
  *
- * @param {String} text The text to splint into tokens
+ * @param {String} text The text to split into tokens
  * @param {RegExp} re   The regular expression used to split the string
  *
  * @return An array of strings as tokens.

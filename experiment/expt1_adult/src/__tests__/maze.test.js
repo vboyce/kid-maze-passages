@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import MazePlugin from "../maze.js";
 
 // ---------------------------------------------------------------------------
@@ -6,29 +6,47 @@ import MazePlugin from "../maze.js";
 // ---------------------------------------------------------------------------
 
 function makeMockJsPsych() {
-  let capturedCallback = null;
+  // The plugin keeps one persistent listener per word and cancels it itself,
+  // so the mock tracks the current listener until it is cancelled.
+  let currentListener = null;
   const jsPsych = {
+    cancelledListeners: [],
     pluginAPI: {
       getKeyboardResponse: ({ callback_function }) => {
-        capturedCallback = callback_function;
+        currentListener = { callback_function };
+        return currentListener;
+      },
+      cancelKeyboardResponse: (listener) => {
+        jsPsych.cancelledListeners.push(listener);
+        if (listener === currentListener) currentListener = null;
       },
       // In tests we don't want real timers; execute immediately.
       setTimeout: (fn, _delay) => fn(),
       clearAllTimeouts: vi.fn(),
-      cancelAllKeyboardResponses: vi.fn(),
+      cancelAllKeyboardResponses: vi.fn(() => { currentListener = null; }),
     },
     finishTrial: vi.fn(),
-    // Helper to simulate pressing a key.
-    // Clear capturedCallback BEFORE calling so re-installation inside the
-    // callback (for the next word) isn't immediately overwritten.
-    pressKey: (key, rt = 300) => {
-      if (!capturedCallback) throw new Error("No keyboard response installed");
-      const cb = capturedCallback;
-      capturedCallback = null;
-      cb({ key, rt });
+    hasListener: () => currentListener !== null,
+    // Simulates pressing a key: a real keydown event (which the plugin uses to
+    // tell when the key was pressed), then jsPsych's response callback.
+    // timeStamp defaults to "now", i.e. a press made after the word appeared.
+    pressKey: (key, rt = 300, { timeStamp = performance.now() } = {}) => {
+      if (!currentListener) throw new Error("No keyboard response installed");
+      dispatchKeydown(key, timeStamp);
+      currentListener.callback_function({ key, rt });
+    },
+    callbackWithoutKeydown: (info) => {
+      if (!currentListener) throw new Error("No keyboard response installed");
+      currentListener.callback_function(info);
     },
   };
   return jsPsych;
+}
+
+function dispatchKeydown(key, timeStamp) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true });
+  Object.defineProperty(event, "timeStamp", { value: timeStamp });
+  document.body.dispatchEvent(event);
 }
 
 // Minimal display element backed by jsdom
@@ -50,7 +68,7 @@ function makeParams(overrides = {}) {
     normal_message: "",
     error_message: "Wrong!",
     redo_message: "Try again.",
-    trial_duration: -1,
+    error_guard: 150,
     choice_left: ["e"],
     choice_right: ["i"],
     background_color: "rgb(255,255,255)",
@@ -60,6 +78,7 @@ function makeParams(overrides = {}) {
     width: 1000,
     height: 100,
     grouping_string: null,
+    show_key_labels: false,
     ...overrides,
   };
 }
@@ -229,6 +248,7 @@ describe("MazePlugin — redo delay timing", () => {
     const jsPsych = {
       pluginAPI: {
         getKeyboardResponse: ({ callback_function }) => { capturedCallback = callback_function; },
+        cancelKeyboardResponse: vi.fn(),
         setTimeout: (fn, delay) => pendingTimeouts.push({ fn, delay }),
         clearAllTimeouts: vi.fn(),
         cancelAllKeyboardResponses: vi.fn(),
@@ -245,6 +265,7 @@ describe("MazePlugin — redo delay timing", () => {
     // Simulate wrong key press
     const cb = capturedCallback;
     capturedCallback = null;
+    dispatchKeydown("i", performance.now());
     cb({ key: "i", rt: 100 }); // wrong (correct is left=e)
 
     // Error delay is queued; no listener yet
@@ -306,9 +327,53 @@ describe("MazePlugin — redo mode", () => {
 
     expect(jsPsych.finishTrial).toHaveBeenCalledOnce();
   });
+
+  it("redo=false: the wrong answer's rt is recorded once, aligned with correct", () => {
+    const jsPsych = makeMockJsPsych();
+    const plugin = new MazePlugin(jsPsych);
+    plugin.trial(makeDisplay(), makeParams({ order: [0, 0, 0], redo: false }));
+
+    jsPsych.pressKey("e", 100); // correct
+    jsPsych.pressKey("i", 200); // wrong → trial ends
+
+    const data = jsPsych.finishTrial.mock.calls[0][0];
+    expect(data.rt).toEqual([100, 200]);
+    expect(data.correct).toEqual([1, 0]);
+  });
+
+  it("redo=false: cumrt has null for the word answered wrongly, so it lines up with rt", () => {
+    const jsPsych = makeMockJsPsych();
+    const plugin = new MazePlugin(jsPsych);
+    plugin.trial(makeDisplay(), makeParams({ order: [0, 0, 0], redo: false }));
+
+    jsPsych.pressKey("e", 100); // correct
+    jsPsych.pressKey("i", 200); // wrong → trial ends
+
+    const data = jsPsych.finishTrial.mock.calls[0][0];
+    expect(data.cumrt).toEqual([100, null]);
+  });
 });
 
 describe("MazePlugin — state isolation between trials", () => {
+  it("after a redo=false trial ends on an error, the next trial records every word", () => {
+    const jsPsych = makeMockJsPsych();
+    const plugin = new MazePlugin(jsPsych);
+
+    plugin.trial(makeDisplay(), makeParams({ order: [0, 0, 0], redo: false }));
+    jsPsych.pressKey("i", 100); // wrong → trial ends
+
+    jsPsych.finishTrial.mockClear();
+
+    plugin.trial(makeDisplay(), makeParams({ order: [0, 0, 0] }));
+    jsPsych.pressKey("e", 100);
+    jsPsych.pressKey("e", 200);
+    jsPsych.pressKey("e", 300);
+
+    const data = jsPsych.finishTrial.mock.calls[0][0];
+    expect(data.rt).toEqual([100, 200, 300]);
+    expect(data.correct).toEqual([1, 1, 1]);
+  });
+
   it("second trial starts fresh: first-word correct recorded as 1 when correct", () => {
     const jsPsych = makeMockJsPsych();
     const plugin = new MazePlugin(jsPsych);
@@ -453,5 +518,154 @@ describe("MazePlugin — on_word_correct callback", () => {
     }).not.toThrow();
 
     expect(jsPsych.finishTrial).toHaveBeenCalledOnce();
+  });
+});
+
+describe("MazePlugin — error_guard", () => {
+  it("waits error_guard ms after the error delay before listening again", () => {
+    const pendingTimeouts = [];
+    const jsPsych = {
+      pluginAPI: {
+        getKeyboardResponse: ({ callback_function }) => { jsPsych.cb = callback_function; },
+        cancelKeyboardResponse: vi.fn(),
+        setTimeout: (fn, delay) => pendingTimeouts.push({ fn, delay }),
+        clearAllTimeouts: vi.fn(),
+        cancelAllKeyboardResponses: vi.fn(),
+      },
+      finishTrial: vi.fn(),
+    };
+    const plugin = new MazePlugin(jsPsych);
+    plugin.trial(makeDisplay(), makeParams({ delay: 500, error_guard: 40 }));
+
+    dispatchKeydown("i", performance.now());
+    jsPsych.cb({ key: "i", rt: 100 }); // wrong
+    pendingTimeouts.shift().fn(); // error delay
+
+    expect(pendingTimeouts[0].delay).toBe(40);
+  });
+
+  it("cumrt includes the error delay and the error guard", () => {
+    const jsPsych = makeMockJsPsych();
+    const plugin = new MazePlugin(jsPsych);
+    plugin.trial(makeDisplay(), makeParams({ delay: 500, error_guard: 150 }));
+
+    jsPsych.pressKey("i", 100); // wrong
+    jsPsych.pressKey("e", 200); // correct on retry
+    jsPsych.pressKey("e", 300);
+    jsPsych.pressKey("e", 400);
+
+    const data = jsPsych.finishTrial.mock.calls[0][0];
+    expect(data.cumrt[0]).toBe(100 + 500 + 150 + 200);
+    expect(data.rt[0]).toBe(100);
+  });
+
+  it("cumrt includes the error guard when delay is null", () => {
+    const jsPsych = makeMockJsPsych();
+    const plugin = new MazePlugin(jsPsych);
+    plugin.trial(makeDisplay(), makeParams({ delay: null, error_guard: 150 }));
+
+    jsPsych.pressKey("i", 100); // wrong
+    jsPsych.pressKey("e", 200); // correct on retry
+    jsPsych.pressKey("e", 300);
+    jsPsych.pressKey("e", 400);
+
+    const data = jsPsych.finishTrial.mock.calls[0][0];
+    expect(data.cumrt[0]).toBe(100 + 150 + 200);
+  });
+});
+
+describe("MazePlugin — show_key_labels", () => {
+  it("shows no key labels by default", () => {
+    const jsPsych = makeMockJsPsych();
+    const display = makeDisplay();
+    new MazePlugin(jsPsych).trial(display, makeParams());
+
+    expect(display.querySelectorAll("kbd")).toHaveLength(0);
+  });
+
+  it("labels the badges with the configured choice keys", () => {
+    const jsPsych = makeMockJsPsych();
+    const display = makeDisplay();
+    new MazePlugin(jsPsych).trial(display, makeParams({
+      show_key_labels: true,
+      choice_left: ["f"],
+      choice_right: ["j"],
+    }));
+
+    const labels = [...display.querySelectorAll("kbd")].map((k) => k.textContent);
+    expect(labels).toEqual(["F", "J"]);
+  });
+});
+
+describe("MazePlugin — keypresses made before a word appeared", () => {
+  // A keydown that happened before the current word's listener was installed
+  // (e.g. queued while the page was busy drawing the word) is not a response
+  // to that word, so it must be ignored rather than recorded.
+  let clock;
+  beforeEach(() => {
+    clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("ignores a keydown from before the word's listener was installed", () => {
+    const jsPsych = makeMockJsPsych();
+    new MazePlugin(jsPsych).trial(makeDisplay(), makeParams());
+
+    clock = 1300;
+    jsPsych.pressKey("e", 300); // word 1, correct; word 2's listener installed at 1300
+    jsPsych.pressKey("e", 1, { timeStamp: 1299 }); // queued: pressed before word 2 was up
+    clock = 1500;
+    jsPsych.pressKey("e", 200); // the real response to word 2
+    jsPsych.pressKey("e", 250);
+
+    const data = jsPsych.finishTrial.mock.calls[0][0];
+    expect(data.rt).toEqual([300, 200, 250]);
+    expect(data.cumrt).toEqual([300, 200, 250]);
+  });
+
+  it("does not count an early keydown on the wrong key as a mistake", () => {
+    const jsPsych = makeMockJsPsych();
+    new MazePlugin(jsPsych).trial(makeDisplay(), makeParams());
+
+    clock = 1300;
+    jsPsych.pressKey("e", 300);
+    jsPsych.pressKey("i", 1, { timeStamp: 1299 }); // early and wrong
+    jsPsych.pressKey("e", 200);
+    jsPsych.pressKey("e", 250);
+
+    const data = jsPsych.finishTrial.mock.calls[0][0];
+    expect(data.correct).toEqual([1, 1, 1]);
+  });
+
+  it("keeps listening for the same word after ignoring an early keydown", () => {
+    const jsPsych = makeMockJsPsych();
+    new MazePlugin(jsPsych).trial(makeDisplay(), makeParams());
+
+    jsPsych.pressKey("e", 1, { timeStamp: 999 }); // before word 1's listener (installed at 1000)
+
+    expect(jsPsych.cancelledListeners).toHaveLength(0);
+    expect(jsPsych.hasListener()).toBe(true);
+  });
+
+  it("stops watching keydowns when the trial ends", () => {
+    const jsPsych = makeMockJsPsych();
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+    new MazePlugin(jsPsych).trial(makeDisplay(), makeParams());
+
+    jsPsych.pressKey("e", 100);
+    jsPsych.pressKey("e", 100);
+    jsPsych.pressKey("e", 100);
+
+    expect(removeSpy).toHaveBeenCalledWith("keydown", expect.any(Function), true);
+  });
+
+  it("fails loudly if a response arrives without a keydown event", () => {
+    const jsPsych = makeMockJsPsych();
+    new MazePlugin(jsPsych).trial(makeDisplay(), makeParams());
+
+    expect(() => jsPsych.callbackWithoutKeydown({ key: "e", rt: 100 })).toThrow(/keydown/);
   });
 });

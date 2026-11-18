@@ -1,53 +1,54 @@
 import { describe, it, expect } from "vitest";
-import SurveyTextPlugin from "@jspsych/plugin-survey-text";
+import SurveyHtmlFormPlugin from "@jspsych/plugin-survey-html-form";
 import HtmlButtonResponsePlugin from "@jspsych/plugin-html-button-response";
-import { buildThanksTrial, buildExitSurvey } from "../survey.js";
+import { buildThanksTrial, buildAdultSurvey, buildDebrief } from "../survey.js";
 
-// ---------------------------------------------------------------------------
-// buildThanksTrial
-// ---------------------------------------------------------------------------
+function formFields(html) {
+  const form = document.createElement("form");
+  form.innerHTML = html;
+  return [...form.querySelectorAll("input, select, textarea")];
+}
 
 describe("buildThanksTrial", () => {
-  it("returns an HtmlButtonResponse trial", () => {
+  it("is a one-button screen", () => {
     const trial = buildThanksTrial();
     expect(trial.type).toBe(HtmlButtonResponsePlugin);
-  });
-
-  it("has at least one choice", () => {
-    const trial = buildThanksTrial();
-    expect(trial.choices.length).toBeGreaterThan(0);
-  });
-
-  it("stimulus contains the heading", () => {
-    const trial = buildThanksTrial();
-    expect(trial.stimulus).toContain("Thanks for reading!");
+    expect(trial.choices).toHaveLength(1);
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildExitSurvey
-// ---------------------------------------------------------------------------
-
-describe("buildExitSurvey", () => {
-  it("returns a single survey-text trial", () => {
-    const trial = buildExitSurvey();
-    expect(trial.type).toBe(SurveyTextPlugin);
+describe("buildAdultSurvey", () => {
+  it("is one survey-html-form page tagged adult_survey", () => {
+    const trial = buildAdultSurvey();
+    expect(trial.type).toBe(SurveyHtmlFormPlugin);
+    expect(trial.data).toEqual({ screen: "adult_survey" });
   });
 
-  it("has five questions", () => {
-    const trial = buildExitSurvey();
-    expect(trial.questions).toHaveLength(5);
+  // These names become the response columns read by the adult import script.
+  it("names its fields age, gender, gender_self_describe, education, native_languages, comments", () => {
+    const names = [...new Set(formFields(buildAdultSurvey().html).map((f) => f.name))];
+    expect(names).toEqual([
+      "age",
+      "gender",
+      "gender_self_describe",
+      "education",
+      "native_languages",
+      "comments",
+    ]);
   });
 
-  it("no question is required", () => {
-    const trial = buildExitSurvey();
-    for (const q of trial.questions) {
-      expect(q.required).toBeFalsy();
+  it("makes every question optional", () => {
+    for (const field of formFields(buildAdultSurvey().html)) {
+      expect(field.required).toBe(false);
     }
   });
+});
 
-  it("tags trial data with survey: 'exit'", () => {
-    const trial = buildExitSurvey();
-    expect(trial.data).toMatchObject({ survey: "exit" });
+describe("buildDebrief", () => {
+  it("is a one-button screen tagged debrief", () => {
+    const trial = buildDebrief();
+    expect(trial.type).toBe(HtmlButtonResponsePlugin);
+    expect(trial.choices).toHaveLength(1);
+    expect(trial.data).toEqual({ screen: "debrief" });
   });
 });

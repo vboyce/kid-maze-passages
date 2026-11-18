@@ -7,48 +7,52 @@ import { createPauseButton, createStopButton, applyStopGuard } from "../controls
 
 describe("createPauseButton", () => {
   let mockJsPsych;
+  let controlEvents;
 
   beforeEach(() => {
     document.body.innerHTML = "";
+    controlEvents = [];
     mockJsPsych = {
       pauseExperiment: vi.fn(),
       resumeExperiment: vi.fn(),
+      getTotalTime: () => 5000,
+      getProgress: () => ({ current_trial_global: 12 }),
     };
   });
 
   it("appends a pause button to the document body", () => {
-    createPauseButton(mockJsPsych);
+    createPauseButton(mockJsPsych, document.body, controlEvents);
     expect(document.querySelector("#pause-btn")).not.toBeNull();
   });
 
   it("clicking pause calls pauseExperiment", () => {
-    createPauseButton(mockJsPsych);
+    createPauseButton(mockJsPsych, document.body, controlEvents);
     document.querySelector("#pause-btn").click();
     expect(mockJsPsych.pauseExperiment).toHaveBeenCalledOnce();
   });
 
   it("clicking pause shows the pause overlay", () => {
-    createPauseButton(mockJsPsych);
+    createPauseButton(mockJsPsych, document.body, controlEvents);
     document.querySelector("#pause-btn").click();
     expect(document.querySelector("#pause-overlay")).not.toBeNull();
   });
 
   it("clicking resume removes the overlay", () => {
-    createPauseButton(mockJsPsych);
+    createPauseButton(mockJsPsych, document.body, controlEvents);
     document.querySelector("#pause-btn").click();
     document.querySelector("#resume-btn").click();
     expect(document.querySelector("#pause-overlay")).toBeNull();
   });
 
   it("clicking resume calls resumeExperiment", () => {
-    createPauseButton(mockJsPsych);
+    createPauseButton(mockJsPsych, document.body, controlEvents);
     document.querySelector("#pause-btn").click();
     document.querySelector("#resume-btn").click();
     expect(mockJsPsych.resumeExperiment).toHaveBeenCalledOnce();
   });
 
   it("hide() sets the button display to none", () => {
-    const { hide } = createPauseButton(mockJsPsych);
+    const { hide } = createPauseButton(mockJsPsych, document.body, controlEvents);
     hide();
     expect(document.querySelector("#pause-btn").style.display).toBe("none");
   });
@@ -61,32 +65,36 @@ describe("createPauseButton", () => {
 describe("createStopButton", () => {
   let mockJsPsych;
   let stopFlag;
+  let controlEvents;
 
   beforeEach(() => {
     document.body.innerHTML = "";
     stopFlag = { stopped: false };
+    controlEvents = [];
     mockJsPsych = {
       finishTrial: vi.fn(),
       pluginAPI: {
         cancelAllKeyboardResponses: vi.fn(),
         clearAllTimeouts: vi.fn(),
       },
+      getTotalTime: () => 7000,
+      getProgress: () => ({ current_trial_global: 30 }),
     };
   });
 
   it("appends a stop button to the document body", () => {
-    createStopButton(mockJsPsych, document.body, stopFlag);
+    createStopButton(mockJsPsych, document.body, stopFlag, controlEvents);
     expect(document.querySelector("#stop-btn")).not.toBeNull();
   });
 
   it("clicking stop shows the confirmation overlay", () => {
-    createStopButton(mockJsPsych, document.body, stopFlag);
+    createStopButton(mockJsPsych, document.body, stopFlag, controlEvents);
     document.querySelector("#stop-btn").click();
     expect(document.querySelector("#stop-overlay")).not.toBeNull();
   });
 
   it("clicking Keep going removes the overlay without setting the stop flag", () => {
-    createStopButton(mockJsPsych, document.body, stopFlag);
+    createStopButton(mockJsPsych, document.body, stopFlag, controlEvents);
     document.querySelector("#stop-btn").click();
     document.querySelector("#stop-keep-going").click();
     expect(stopFlag.stopped).toBe(false);
@@ -94,14 +102,14 @@ describe("createStopButton", () => {
   });
 
   it("clicking Yes stop sets the shared stop flag (so guarded trials skip themselves)", () => {
-    createStopButton(mockJsPsych, document.body, stopFlag);
+    createStopButton(mockJsPsych, document.body, stopFlag, controlEvents);
     document.querySelector("#stop-btn").click();
     document.querySelector("#stop-confirm").click();
     expect(stopFlag.stopped).toBe(true);
   });
 
   it("clicking Yes stop cancels pending keyboard/timeout callbacks before forcing the current trial to finish", () => {
-    createStopButton(mockJsPsych, document.body, stopFlag);
+    createStopButton(mockJsPsych, document.body, stopFlag, controlEvents);
     document.querySelector("#stop-btn").click();
     document.querySelector("#stop-confirm").click();
     expect(mockJsPsych.pluginAPI.cancelAllKeyboardResponses).toHaveBeenCalledOnce();
@@ -110,14 +118,14 @@ describe("createStopButton", () => {
   });
 
   it("clicking Yes stop removes the overlay before ending", () => {
-    createStopButton(mockJsPsych, document.body, stopFlag);
+    createStopButton(mockJsPsych, document.body, stopFlag, controlEvents);
     document.querySelector("#stop-btn").click();
     document.querySelector("#stop-confirm").click();
     expect(document.querySelector("#stop-overlay")).toBeNull();
   });
 
   it("hide() sets the button display to none", () => {
-    const { hide } = createStopButton(mockJsPsych, document.body, stopFlag);
+    const { hide } = createStopButton(mockJsPsych, document.body, stopFlag, controlEvents);
     hide();
     expect(document.querySelector("#stop-btn").style.display).toBe("none");
   });
@@ -159,5 +167,62 @@ describe("applyStopGuard", () => {
   it("returns one wrapper per input trial", () => {
     const trials = [{ stimulus: "a" }, { stimulus: "b" }, { stimulus: "c" }];
     expect(applyStopGuard(trials, { stopped: false })).toHaveLength(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Recording pause, resume and stop in the data
+// ---------------------------------------------------------------------------
+
+describe("control events", () => {
+  let mockJsPsych;
+  let controlEvents;
+  let clock;
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    controlEvents = [];
+    clock = 1000;
+    mockJsPsych = {
+      pauseExperiment: vi.fn(),
+      resumeExperiment: vi.fn(),
+      finishTrial: vi.fn(),
+      pluginAPI: { cancelAllKeyboardResponses: vi.fn(), clearAllTimeouts: vi.fn() },
+      getTotalTime: () => clock,
+      getProgress: () => ({ current_trial_global: 12 }),
+    };
+  });
+
+  it("records a pause and a resume with jsPsych's time_elapsed and the current trial", () => {
+    createPauseButton(mockJsPsych, document.body, controlEvents);
+    document.querySelector("#pause-btn").click();
+    clock = 4000;
+    document.querySelector("#resume-btn").click();
+
+    expect(controlEvents).toEqual([
+      { event: "pause", time_elapsed: 1000, trial_index: 12 },
+      { event: "resume", time_elapsed: 4000, trial_index: 12 },
+    ]);
+  });
+
+  it("records a confirmed stop", () => {
+    createStopButton(mockJsPsych, document.body, { stopped: false }, controlEvents);
+    document.querySelector("#stop-btn").click();
+    document.querySelector("#stop-confirm").click();
+
+    expect(controlEvents).toEqual([{ event: "stop", time_elapsed: 1000, trial_index: 12 }]);
+  });
+
+  it("records nothing when the participant chooses Keep going", () => {
+    createStopButton(mockJsPsych, document.body, { stopped: false }, controlEvents);
+    document.querySelector("#stop-btn").click();
+    document.querySelector("#stop-keep-going").click();
+
+    expect(controlEvents).toEqual([]);
+  });
+
+  it("refuses to make buttons without an event log to record into", () => {
+    expect(() => createPauseButton(mockJsPsych, document.body)).toThrow(/controlEvents/);
+    expect(() => createStopButton(mockJsPsych, document.body, { stopped: false })).toThrow(/controlEvents/);
   });
 });

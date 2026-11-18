@@ -2,12 +2,10 @@
 import { passages } from "./passages.js";
 export { passages };
 import { PRACTICE_DISTRACTORS } from "./practice_distractors.js";
-
-const IMAGE_BASE_URL =
-  "https://raw.githubusercontent.com/vboyce/kid-maze-passages/main/experiment/expt1_adult/assets/images/";
+import { IMAGE_BASE_URL } from "./images.js";
 
 // Practice sentences — 3-level guided progression.
-// Instructions text is placeholder; finalize before launch.
+// Text as expt 1 ran it.
 export const PRACTICE_SENTENCES = [
   {
     level: 1,
@@ -16,7 +14,6 @@ export const PRACTICE_SENTENCES = [
     order: [0, 0, 1, 0, 0, 1],
     img: "cat.jpg",
     credit: "by Elisa (https://www.flickr.com/photos/37996605603@N01/, CC-BY-NC)",
-    // TODO: finalize kid-friendly instruction text and word tips
     instruction:
       "<h2>Let's try it together first!</h2>" +
       "<p>You'll see two words at a time. One belongs in the sentence — pick it!</p>" +
@@ -40,7 +37,6 @@ export const PRACTICE_SENTENCES = [
     order: [0, 0, 1, 0, 0, 0],
     img: "dog.jpg",
     credit: "by Mark Robinson (https://www.flickr.com/photos/66176388@N00/, CC-BY-NC)",
-    // TODO: finalize kid-friendly instruction text
     instruction:
       "<h2>Your turn!</h2>" +
       "<p>Now you try it — pick the words that fit the sentence.</p>" +
@@ -54,7 +50,6 @@ export const PRACTICE_SENTENCES = [
     order: [0, 0, 0, 0, 1, 0],
     img: "bunny.jpg",
     credit: "by sunnyelou (https://www.flickr.com/photos/sunnyelou/, CC-BY-NC)",
-    // TODO: finalize kid-friendly instruction text
     instruction:
       "<h2>One more time — on your own!</h2>" +
       "<p>This time, the sentence won't build up at the top. Just pick the words that belong. You've got this!</p>",

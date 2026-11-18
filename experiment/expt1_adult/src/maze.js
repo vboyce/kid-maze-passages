@@ -1,3 +1,31 @@
+/**
+ * jsPsych plugin for the Maze task.
+ *
+ * On each step the participant sees two words side by side, the next word of
+ * the sentence and a distractor, and picks the word that continues the
+ * sentence with a left key (default "e") or a right key (default "i").
+ *
+ * Mistakes: with redo=true the participant sees error_message for `delay` ms,
+ * then redo_message, and must pick the correct word before moving on. With
+ * redo=false the trial ends at the first mistake.
+ *
+ * Data recorded:
+ *   rt          ms to the first press on each word reached
+ *   correct     1 if the first press on each word reached was correct, else 0
+ *   cumrt       ms from each word appearing to the correct press, including
+ *               any error delay and error_guard time. When a redo=false trial
+ *               ends on a mistake, that word's entry is null (the correct word
+ *               was never chosen).
+ *   words       the whole sentence, split into words (or groups)
+ *   distractors the distractors, split the same way
+ *   order       0 = correct word on the left, 1 = on the right, for every position
+ * rt, correct and cumrt always have the same length; with redo=false they stop
+ * at the mistake that ends the trial.
+ *
+ * A keypress made before the current word's listener was installed (judged by
+ * the keydown event's timeStamp) is ignored: it is neither a response nor a
+ * mistake, and rt is still measured from when the word's listener started.
+ */
 import { ParameterType } from "jspsych";
 import {
   groupText,
@@ -8,27 +36,30 @@ const info = {
   parameters: {
     correct: {
       type: ParameterType.STRING,
-      pretty_name: "Stimulus",
+      pretty_name: "Correct sentence",
       default: undefined,
-      description: "The string to be displayed in Maze style",
+      description: "The sentence, as a string of space-separated words (or groups; see grouping_string).",
     },
     distractor: {
       type: ParameterType.STRING,
-      pretty_name: "Stimulus",
+      pretty_name: "Distractor sentence",
       default: undefined,
-      description: "The string to be displayed in Maze style",
+      description:
+        "Distractors, one per word of `correct` and split the same way. The first is usually x-x-x.",
     },
     prompt: {
       type: ParameterType.STRING,
       pretty_name: "Prompt",
       default: undefined,
-      description: "html for the top",
+      description: "HTML shown in the status area above the words (required; use \"\" for none).",
     },
     order: {
       type: ParameterType.ARRAY,
       pretty_name: "Order",
       default: null,
-      description: "Array of 0/1 controlling left/right placement of correct word per position",
+      description:
+        "Array of 0/1, one per word: 0 puts the correct word on the left, 1 on the right. " +
+        "If null, each position is random.",
     },
     redo: {
       type: ParameterType.BOOL,
@@ -40,25 +71,27 @@ const info = {
       type: ParameterType.FLOAT,
       pretty_name: "Delay",
       default: 500,
-      description: "Time to wait after a mistake before registering next keypress",
+      description:
+        "ms to show error_message after a mistake before keypresses register again (redo mode). " +
+        "Counted in cumrt. If null, go straight to redo_message.",
     },
     normal_message: {
       type: ParameterType.STRING,
       pretty_name: "Normal message",
       default: "",
-      description: "What to display normally",
+      description: "HTML shown in the feedback area below the words while there's no mistake.",
     },
     error_message: {
       type: ParameterType.STRING,
       pretty_name: "Error message",
       default: "<p>Oops! Just a second...</p>",
-      description: "What to display on mistakes during delay",
+      description: "HTML shown in the feedback area during the post-mistake delay.",
     },
     redo_message: {
       type: ParameterType.STRING,
       pretty_name: "Redo message",
       default: "<p>Try again!</p>",
-      description: "What to display post mistake once keypresses will record",
+      description: "HTML shown in the feedback area once keypresses register again after a mistake.",
     },
     on_word_wrong: {
       type: ParameterType.FUNCTION,
@@ -68,11 +101,13 @@ const info = {
         "Called on each wrong selection with {wordIndex, wordsSelected}. " +
         "Return HTML to replace the redo message, or null/undefined to use the default.",
     },
-    trial_duration: {
-      type: ParameterType.FLOAT,
-      pretty_name: "The maximum stimulus duration",
-      default: -1,
-      description: "The maximum amount of time a trial lasts.",
+    error_guard: {
+      type: ParameterType.INT,
+      pretty_name: "Error guard",
+      default: 150,
+      description:
+        "Extra ms after the error delay before keypresses register again, so a held-down " +
+        "key is released before the next listener starts. Counted in cumrt.",
     },
     choice_left: {
       type: ParameterType.KEYCODE,
@@ -141,7 +176,8 @@ const info = {
       type: ParameterType.BOOL,
       pretty_name: "Show key labels",
       default: false,
-      description: "When true, shows E / I key badges below the word choices.",
+      description:
+        "When true, shows key badges (the first choice_left / choice_right key) below the word choices.",
     },
   },
 };
@@ -176,8 +212,8 @@ function createKeyLabels(display_element, trial_pars) {
     return cell;
   }
 
-  bar.appendChild(badge("E", "right"));
-  bar.appendChild(badge("I", "left"));
+  bar.appendChild(badge(trial_pars.choice_left[0].toUpperCase(), "right"));
+  bar.appendChild(badge(trial_pars.choice_right[0].toUpperCase(), "left"));
   display_element.appendChild(bar);
 }
 
@@ -238,6 +274,7 @@ class MazePlugin {
     const normal_message = trial_pars.normal_message;
     const redo = trial_pars.redo;
     const delay = trial_pars.delay;
+    const error_guard = trial_pars.error_guard;
 
     if (trial_pars.correct == null) throw new Error("MazePlugin: 'correct' is null — has the distractor generator been run?");
     if (trial_pars.distractor == null) throw new Error("MazePlugin: 'distractor' is null — has the distractor generator been run?");
@@ -301,6 +338,7 @@ class MazePlugin {
     const end_trial = () => {
       this.jsPsych.pluginAPI.clearAllTimeouts();
       this.jsPsych.pluginAPI.cancelAllKeyboardResponses();
+      window.removeEventListener("keydown", recordKeydownTime, true);
       display_element.innerHTML = old_html;
       trial_data.rt = reactiontimes;
       trial_data.cumrt = cumulative_rts;
@@ -308,18 +346,44 @@ class MazePlugin {
       trial_data.words = correct;
       trial_data.distractors = distractor;
       trial_data.order = order;
-      console.log(trial_data);
       this.jsPsych.finishTrial(trial_data);
     };
 
+    // A keydown can reach jsPsych's listener after the next word's listener is
+    // installed even though the key was pressed before that (e.g. it was queued
+    // while the page was busy). Such a press is not a response to the new word.
+    // jsPsych's callback doesn't pass the event, so the time of the latest
+    // keydown is captured here (capture phase on window runs before jsPsych's
+    // own keydown listener) and compared with when the listener was installed.
+    let lastKeydownTimeStamp = null;
+    const recordKeydownTime = (e) => {
+      lastKeydownTimeStamp = e.timeStamp;
+    };
+    window.addEventListener("keydown", recordKeydownTime, true);
+
+    // One persistent listener per word (or per retry after a mistake), so that
+    // ignoring an early keydown keeps the rt measured from when it was installed.
+    let currentListener = null;
+    let listenerInstalledAt = null;
+
     const installResponse = () => {
-      this.jsPsych.pluginAPI.getKeyboardResponse({
-        callback_function: afterResponse,
+      listenerInstalledAt = performance.now();
+      currentListener = this.jsPsych.pluginAPI.getKeyboardResponse({
+        callback_function: onKeyResponse,
         valid_responses: valid_keys,
         rt_method: "performance",
-        persist: false,
+        persist: true,
         allow_held_key: false,
       });
+    };
+
+    const onKeyResponse = (info) => {
+      if (lastKeydownTimeStamp === null) {
+        throw new Error("MazePlugin: got a key response without seeing its keydown event.");
+      }
+      if (lastKeydownTimeStamp < listenerInstalledAt) return;
+      this.jsPsych.pluginAPI.cancelKeyboardResponse(currentListener);
+      afterResponse(info);
     };
 
     let currentRedoMsg = redo_message;
@@ -328,7 +392,8 @@ class MazePlugin {
       const div = display_element.querySelector("#feedback");
       div.innerHTML = currentRedoMsg;
       // Short gap lets a held-down key be released before the listener activates.
-      this.jsPsych.pluginAPI.setTimeout(installResponse, 150);
+      cumulative_rt += error_guard;
+      this.jsPsych.pluginAPI.setTimeout(installResponse, error_guard);
     };
 
     const afterResponse = (info) => {
@@ -378,6 +443,9 @@ class MazePlugin {
           if (newHtml != null) currentRedoMsg = newHtml;
         }
         if (redo === false) {
+          // The correct word was never chosen, so there is no time-to-correct.
+          // null keeps cumrt the same length as rt and correct.
+          cumulative_rts.push(null);
           end_trial();
         } else {
           if (delay === null) {
