@@ -6,33 +6,35 @@
 //     to Prolific's completion URL.
 //
 // Returns on_finish / on_close handlers for initJsPsych that submit at most once:
-//   - on_finish submits with `submit` (proliferate.submit). Without Proliferate's
-//     URL parameters, proliferate.submit tells the participant the data wasn't
-//     saved and throws; with ?debug it shows the data instead of uploading.
+//   - on_finish submits with `submit` (proliferate.submit), passing uploadMode
+//     on ("upload" or "show-only", see proliferate.js).
 //   - on_close (the page is closed early) sends the partial data by beacon,
-//     but only when the page has experiment_id and participant_id.
+//     but only in upload mode and only when the page has experiment_id and
+//     participant_id: the page is closing, so there is no one to show an error to.
 //
 // Dependencies are passed in so the handlers can be tested without a browser:
 //   getPayload()          -> { trials, control_events }
-//   submit(data, onSuccess) -> proliferate.submit; onSuccess null = its default redirect
+//   submit(data, { uploadMode, onSuccess }) -> proliferate.submit; onSuccess null = its default redirect
 //   sendBeacon(url, form) -> navigator.sendBeacon
 //   search                -> window.location.search
 //   wasStopped()          -> true if the participant used Stop study
 //   showReturnMessage()   -> tells a stopped participant to return the study on Prolific
-import { proliferateCompleteUrl, proliferateIds } from "./proliferate.js";
+//   uploadMode            -> "upload" on Prolific, "show-only" for a local test run
+import { checkUploadMode, proliferateCompleteUrl, proliferateIds } from "./proliferate.js";
 
-export function makeSubmitHandlers({ getPayload, submit, sendBeacon, search, wasStopped, showReturnMessage }) {
+export function makeSubmitHandlers({ getPayload, submit, sendBeacon, search, wasStopped, showReturnMessage, uploadMode }) {
+  checkUploadMode(uploadMode);
   let submitted = false;
 
   function on_finish() {
     if (submitted) return;
     submitted = true;
     const onSuccess = wasStopped() ? () => showReturnMessage() : null;
-    submit(getPayload(), onSuccess);
+    submit(getPayload(), { uploadMode, onSuccess });
   }
 
   function on_close() {
-    if (submitted) return;
+    if (submitted || uploadMode !== "upload") return;
     const { experiment_id, participant_id } = proliferateIds(search);
     if (!experiment_id || !participant_id) return;
     submitted = true;

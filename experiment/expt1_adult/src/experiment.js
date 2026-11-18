@@ -36,6 +36,8 @@ export async function run({ version }) {
   const submitHandlers = makeSubmitHandlers({
     getPayload: () => ({ trials: jsPsych.data.get().values(), control_events: controlEvents }),
     submit: proliferate.submit,
+    // ?debug is for local test runs: the data is shown on the page, not uploaded.
+    uploadMode: new URLSearchParams(window.location.search).has("debug") ? "show-only" : "upload",
     sendBeacon: (url, form) => navigator.sendBeacon(url, form),
     search: window.location.search,
     wasStopped: () => stopFlag.stopped,

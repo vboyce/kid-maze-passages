@@ -11,7 +11,9 @@ distractors, pictures, progress bar and pause/stop; what differs:
   told to return the study instead of being redirected to the completion URL.
   Without Proliferate's `experiment_id`/`participant_id` in the URL the upload
   fails loudly (message to the participant, thrown error); for a local run that
-  shows the data instead of uploading, add `?debug` to the URL;
+  shows the data instead of uploading, add `?debug` to the URL (`experiment.js`
+  turns it into `uploadMode: "show-only"`). `proliferate.js` and its test are
+  copies of jspsych-maze's `source/src/` (commit 2fead98);
 - images are bundled with the build (`images.js`), not loaded from GitHub;
 - `maze.js`, `maze_helper.js` and their tests are copies of jspsych-maze's
   `source/src/` (commit a104656, which ignores keypresses made before a word's

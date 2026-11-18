@@ -1,12 +1,27 @@
-// Proliferate's client (proliferate.js), as copied into jspsych-maze's source/src/.
-// Changes for the adult study:
-//   - Without experiment_id/participant_id in the URL, submit() no longer falls
-//     back to a debug display: it tells the participant their data could not be
-//     saved and throws, so a broken study link can't silently lose data. The
-//     debug display (data shown, nothing uploaded) needs an explicit ?debug.
-//   - The completion URL and the ID parsing are exported for submit.js.
-//   - The unused mmturkey compatibility shim is gone.
+// Client for Proliferate (https://proliferate.alps.science), which uploads the
+// data and sends a Prolific participant to the study's completion URL.
+//
+// Every caller says what should happen to the data, so a study can't end up
+// not uploading by accident:
+//   uploadMode "upload"    - post to Proliferate. Proliferate's experiment_id and
+//                            participant_id must be in the URL; if they aren't, the
+//                            participant is told the data wasn't saved, and it throws.
+//   uploadMode "show-only" - show the data on the page and upload nothing (the
+//                            public demos, local test runs).
 import $ from "jquery";
+
+const UPLOAD_MODES = ["upload", "show-only"];
+
+const CONTACT_RESEARCHER_HTML =
+  "<p>Please message the researcher on Prolific so we can sort this out.</p>";
+
+export function checkUploadMode(uploadMode) {
+  if (!UPLOAD_MODES.includes(uploadMode)) {
+    throw new Error(
+      `proliferate: uploadMode must be one of ${UPLOAD_MODES.join(", ")}; got ${JSON.stringify(uploadMode)}.`
+    );
+  }
+}
 
 export function proliferateCompleteUrl(experimentId) {
   return `https://proliferate.alps.science/experiment/${experimentId}/complete`;
@@ -23,15 +38,6 @@ export function proliferateIds(search) {
     participant_id: params.get("participant_id"),
   };
 }
-
-function isDebugRun(search) {
-  return new URLSearchParams(search).has("debug");
-}
-
-const MISSING_IDS_HTML =
-  "<p><strong>Sorry, your data could not be saved.</strong></p>" +
-  "<p>The study link was missing its study IDs. Please message the researcher on Prolific " +
-  "so we can sort this out.</p>";
 
 function htmlify(obj) {
   if (obj instanceof Array) {
@@ -53,7 +59,7 @@ function htmlify(obj) {
   }
 }
 
-function showDebugDisplay(expdata) {
+function showData(expdata) {
   const div = $("<div></div>");
   div.css({
     "font-family": '"HelveticaNeue-Light", "Helvetica Neue Light", "Helvetica Neue", sans-serif',
@@ -62,10 +68,7 @@ function showDebugDisplay(expdata) {
     padding: "1em",
     background: "#dfdfdf",
   });
-  div.html(
-    "<p><b>Debug mode</b> (?debug in the URL): nothing was uploaded.</p>" +
-      "Here is the data that would have been submitted: <ul>" + htmlify(expdata) + "</ul>"
-  );
+  div.html("Here is the data that would have been submitted: <ul>" + htmlify(expdata) + "</ul>");
   $("body").append(div);
 }
 
@@ -77,75 +80,79 @@ function showInThanksOrBody(html) {
   }
 }
 
+function showCompletionLink(completionURL) {
+  $("#uploading-text").hide();
+  $("#thanks-text").html(
+    "Thanks for your time!<br><br>" +
+      "If you are not automatically redirected, please click on the following completion URL:" +
+      '<br> <a href="' + completionURL + '">' + completionURL + "</a>"
+  );
+  $("#thanks-text").show();
+  window.setTimeout(function () {
+    window.location.href = completionURL;
+  }, 2000);
+}
+
+function upload(expdata, onSuccess) {
+  const { experiment_id, participant_id } = proliferateIds(window.location.search);
+  if (!experiment_id || !participant_id) {
+    showInThanksOrBody(
+      "<p><strong>Sorry, your data could not be saved.</strong></p>" +
+        "<p>The study link was missing its study IDs.</p>" + CONTACT_RESEARCHER_HTML
+    );
+    throw new Error(
+      "proliferate.submit: the URL has no " +
+        (experiment_id ? "participant_id" : "experiment_id") +
+        ", so the data was not uploaded."
+    );
+  }
+
+  if ($("#thanks").length > 0 && $("#uploading-text").length == 0) {
+    $("#thanks").html(
+      '<p class="big" id="uploading-text">Uploading data... Please don\'t close this window!</p>' +
+        '<p class="big" id="thanks-text">Thanks for your time!</p>'
+    );
+  }
+  $("#uploading-text").show();
+  $("#thanks-text").hide();
+
+  $.post(proliferateCompleteUrl(experiment_id), {
+    data: JSON.stringify(expdata),
+    participant_id: participant_id,
+  })
+    .done(function (response) {
+      if (onSuccess != null) {
+        onSuccess(response);
+        return;
+      }
+      if (!response["completion_URL"]) {
+        showInThanksOrBody(
+          "<p><strong>Your data was saved, but we couldn't get your completion link.</strong></p>" +
+            CONTACT_RESEARCHER_HTML
+        );
+        throw new Error("proliferate.submit: Proliferate's response has no completion_URL.");
+      }
+      showCompletionLink(response["completion_URL"]);
+    })
+    .fail(function () {
+      showInThanksOrBody(
+        "<p><strong>Oooops, an error occurred!</strong></p>" +
+          "<p>Please message the researcher to get compensated. " +
+          "We apologize for any inconvenience caused.</p>"
+      );
+    });
+}
+
 export const proliferate = {
-  // success_fct: called with Proliferate's response instead of the default
-  // redirect to the completion URL. failure_fct: likewise for a failed upload.
-  submit: function (expdata, success_fct, failure_fct) {
-    const search = window.location.search;
-    if (isDebugRun(search)) {
-      showDebugDisplay(expdata);
+  // onSuccess (upload mode only): called with Proliferate's response instead of
+  // the default redirect to the completion URL.
+  submit: function (expdata, { uploadMode, onSuccess = null } = {}) {
+    checkUploadMode(uploadMode);
+    if (uploadMode === "show-only") {
+      showData(expdata);
       return;
     }
-
-    const { experiment_id, participant_id } = proliferateIds(search);
-    if (!experiment_id || !participant_id) {
-      showInThanksOrBody(MISSING_IDS_HTML);
-      throw new Error(
-        "proliferate.submit: the URL has no " +
-          (experiment_id ? "participant_id" : "experiment_id") +
-          ", so the data was not uploaded."
-      );
-    }
-
-    if ($("#thanks").length > 0 && $("#uploading-text").length == 0) {
-      $("#thanks").html(
-        '<p class="big" id="uploading-text">Uploading data... Please don\'t close this window!</p>' +
-          '<p class="big" id="thanks-text">Thanks for your time!</p>'
-      );
-    }
-    $("#uploading-text").show();
-    $("#thanks-text").hide();
-
-    $.post(proliferateCompleteUrl(experiment_id), {
-      data: JSON.stringify(expdata),
-      participant_id: participant_id,
-    })
-      .done(function (data) {
-        if (success_fct != null) {
-          success_fct(data);
-          return;
-        }
-        const completionURL = data["completion_URL"];
-        $("#uploading-text").hide();
-        $("#thanks-text").html(
-          "Thanks for your time!<br><br>" +
-            "If you are not automatically redirected, please click on the following completion URL:" +
-            '<br> <a href="' + completionURL + '">' + completionURL + "</a>"
-        );
-        $("#thanks-text").show();
-        window.setTimeout(function () {
-          window.location.href = completionURL;
-        }, 2000);
-      })
-      .fail(function (data) {
-        if (failure_fct != null) {
-          failure_fct(data);
-          return;
-        }
-        if ($("#thanks").length > 0) {
-          $("#thanks").html(
-            "<p><strong>Oooops, an error occurred!</strong></p>" +
-              "<p>Please message the researcher to get compensated. " +
-              "We apologize for any inconvenience caused.</p>"
-          );
-        } else {
-          alert(
-            "Oooops, an error occurred! \n\n" +
-              "Please message the researcher to get compensated. " +
-              "We apologize for any inconvenience caused."
-          );
-        }
-      });
+    upload(expdata, onSuccess);
   },
 };
 
