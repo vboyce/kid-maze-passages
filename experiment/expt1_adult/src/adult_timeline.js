@@ -7,7 +7,7 @@ import { INSTRUCTIONS, preStoriesHtml, betweenPassagesHtml, INSTRUCTION_IMAGES }
 import { buildPassageTimeline, buildPracticeTimeline } from "./timeline.js";
 import { buildThanksTrial, buildAdultSurvey, buildDebrief, THANKS_IMAGES } from "./survey.js";
 import { applyStopGuard } from "./controls.js";
-import { buildConsentTimeline } from "./consent.js";
+import { buildConsentTimeline, CONSENT_IMAGES } from "./consent.js";
 import { setSection, setSectionProgress, setSectionLabel, progressFraction, withSectionProgress } from "./progress.js";
 
 // The whole adult session: the kid expt-1 flow with adult consent, survey and
@@ -16,11 +16,15 @@ import { setSection, setSectionProgress, setSectionLabel, progressFraction, with
 // Everything up to the survey is guarded by stopFlag (applyStopGuard), so Stop
 // study skips straight to the debrief. onEnterWrapUp runs when the wrap-up
 // starts, whichever wrap-up trial comes first (e.g. to hide pause/stop).
-export function buildAdultTimeline({ passages, stopFlag, onEnterWrapUp }) {
+// skipStories leaves out both stories, for debug runs (see url_options.js).
+export function buildAdultTimeline({ passages, stopFlag, onEnterWrapUp, skipStories }) {
+  if (typeof skipStories !== "boolean") {
+    throw new Error(`buildAdultTimeline: skipStories must be true or false, got ${skipStories}.`);
+  }
   const mainTimeline = [
     {
       type: PreloadPlugin,
-      images: [...INSTRUCTION_IMAGES, ...PRACTICE_IMAGES, ...PASSAGE_IMAGES, ...THANKS_IMAGES],
+      images: [...CONSENT_IMAGES, ...INSTRUCTION_IMAGES, ...PRACTICE_IMAGES, ...PASSAGE_IMAGES, ...THANKS_IMAGES],
     },
   ];
 
@@ -34,7 +38,7 @@ export function buildAdultTimeline({ passages, stopFlag, onEnterWrapUp }) {
     ...buildPracticeTimeline(PRACTICE_SENTENCES),
   ];
   mainTimeline.push(...withSectionProgress(learnHowTrials, "learn-how"));
-  mainTimeline.push(...buildStoryTrials(passages));
+  if (!skipStories) mainTimeline.push(...buildStoryTrials(passages));
 
   const enterWrapUp = () => {
     setSection("wrap-up");

@@ -8,9 +8,9 @@ import { createProgressBar } from "../progress.js";
 
 // The whole adult session, built as experiment.js builds it. Guarded trials
 // (skipped after Stop study) are one-item nested timelines; unwrap them.
-function buildFlat() {
+function buildFlat({ skipStories = false } = {}) {
   const stopFlag = { stopped: false };
-  const timeline = buildAdultTimeline({ passages, stopFlag, onEnterWrapUp: () => {} });
+  const timeline = buildAdultTimeline({ passages, stopFlag, onEnterWrapUp: () => {}, skipStories });
   const flat = timeline.map((node) => (node.timeline ? node.timeline[0] : node));
   return { stopFlag, timeline, flat };
 }
@@ -73,5 +73,29 @@ describe("adult timeline", () => {
     const stillRuns = timeline.filter((node) => !node.conditional_function || node.conditional_function());
     expect(stillRuns).toHaveLength(1);
     expect(stillRuns[0].data.screen).toBe("debrief");
+  });
+
+  describe("skipStories (debug runs only)", () => {
+    it("leaves out both stories but keeps the practice", () => {
+      const { flat } = buildFlat({ skipStories: true });
+      const mazeTrials = flat.filter((t) => t.type === MazePlugin);
+      expect(mazeTrials).toHaveLength(PRACTICE_SENTENCES.length);
+      const buttons = flat.filter((t) => t.type === HtmlButtonResponsePlugin).flatMap((t) => t.choices);
+      expect(buttons).not.toContain("Let's go!");
+      expect(buttons).not.toContain("Start reading!");
+    });
+
+    it("still ends with the thanks page, survey and debrief", () => {
+      const { flat } = buildFlat({ skipStories: true });
+      // The thanks page has no data.screen, so it is identified by its stimulus.
+      const wrapUpIds = (trials) => trials.slice(-3).map((t) => t.data?.screen ?? t.stimulus);
+      expect(wrapUpIds(flat)).toEqual(wrapUpIds(buildFlat().flat));
+    });
+
+    it("must be given as true or false", () => {
+      expect(() =>
+        buildAdultTimeline({ passages, stopFlag: { stopped: false }, onEnterWrapUp: () => {} })
+      ).toThrow(/skipStories/);
+    });
   });
 });

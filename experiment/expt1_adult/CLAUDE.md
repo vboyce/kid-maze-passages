@@ -12,7 +12,8 @@ distractors, pictures, progress bar and pause/stop; what differs:
   Without Proliferate's `experiment_id`/`participant_id` in the URL the upload
   fails loudly (message to the participant, thrown error); for a local run that
   shows the data instead of uploading, add `?debug` to the URL (`experiment.js`
-  turns it into `uploadMode: "show-only"`). `proliferate.js` and its test are
+  turns it into `uploadMode: "show-only"`). `?debug&skip_stories` also leaves out
+  both stories (`url_options.js`; `skip_stories` without `debug` throws). `proliferate.js` and its test are
   copies of jspsych-maze's `source/src/` (commit 2fead98);
 - images are bundled with the build (`images.js`), not loaded from GitHub;
 - `maze.js`, `maze_helper.js` and their tests are copies of jspsych-maze's

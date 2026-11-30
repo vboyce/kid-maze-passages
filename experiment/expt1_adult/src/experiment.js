@@ -15,6 +15,7 @@ import { createPauseButton, createStopButton } from "./controls.js";
 import { createProgressBar } from "./progress.js";
 import { makeSubmitHandlers, prolificIds } from "./submit.js";
 import { proliferate } from "./proliferate.js";
+import { readUrlOptions } from "./url_options.js";
 
 const RETURN_STUDY_HTML =
   "<div style='max-width:620px;margin:40px auto;text-align:left;line-height:1.6'>" +
@@ -32,12 +33,13 @@ export async function run({ version }) {
 
   const stopFlag = { stopped: false };
   const controlEvents = [];
+  // ?debug and ?debug&skip_stories are for local test runs (url_options.js).
+  const { uploadMode, skipStories } = readUrlOptions(window.location.search);
 
   const submitHandlers = makeSubmitHandlers({
     getPayload: () => ({ trials: jsPsych.data.get().values(), control_events: controlEvents }),
     submit: proliferate.submit,
-    // ?debug is for local test runs: the data is shown on the page, not uploaded.
-    uploadMode: new URLSearchParams(window.location.search).has("debug") ? "show-only" : "upload",
+    uploadMode,
     sendBeacon: (url, form) => navigator.sendBeacon(url, form),
     search: window.location.search,
     wasStopped: () => stopFlag.stopped,
@@ -67,6 +69,7 @@ export async function run({ version }) {
   const timeline = buildAdultTimeline({
     passages,
     stopFlag,
+    skipStories,
     onEnterWrapUp: () => {
       pauseControl.hide();
       stopControl.hide();
