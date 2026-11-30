@@ -26,8 +26,8 @@ Copy of Lookit Peer Reviews*.csv
 Development of Reading*Children Helping Science*
 Screenshot from *.png
 
-# Stale build output (superseded by chs_output/, built via build_chs.sh)
-deploy_experiment/
+# Build zips (the kid build goes to chs_output/ via build_chs.sh; the adult
+# build is unzipped into deploy_experiment/, which GitHub Pages publishes)
 experiment_0.1.0.zip
 
 # Rmarkdown build output
