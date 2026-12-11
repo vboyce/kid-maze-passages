@@ -13,6 +13,9 @@
 # Sets:
 #   pile           Pile 5-gram (Stupid Backoff) and Pile unigram surprisal,
 #                  data_clean/pile_ngram_surprisal.csv
+#   pile_<n>gram   the same with Pile n-gram surprisal (n = 2 to 5) as the
+#                  higher-order surprisal, for the n-gram window comparison
+#                  (agreed 2026-12-08); pile_5gram has the values of pile
 #   pythia_<size>  Pythia contextual surprisal (data_clean/pythia_surprisal.csv)
 #                  and Pythia's own unigram surprisal
 #                  (data_clean/pythia_unigram_surprisal.csv)
@@ -20,8 +23,14 @@
 #                  surprisal (data_clean/word_predictors.csv): the predictors of
 #                  the goal C models, in this formula
 #
-#   Rscript analysis/make_lm_model_data.R <set>
+# With "adults", writes data_clean/adult_lm_model_data_<set>.csv instead: the
+# rows of data_clean/adult_model_data.csv (analysis/make_adult_model_data.R).
+# The residuals still come from the children's positions (model_data.csv), so
+# every word has exactly the children's predictor values.
+#
+#   Rscript analysis/make_lm_model_data.R <set> [adults]
 #   Rscript analysis/make_lm_model_data.R pile
+#   Rscript analysis/make_lm_model_data.R pythia_1b adults
 
 library(tidyverse)
 library(here)
@@ -29,11 +38,24 @@ library(here)
 PILE_CONTEXT_ORDER <- 5
 WORD_KEYS <- c("story", "sentence", "word_position")
 
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1) stop("Usage: Rscript analysis/make_lm_model_data.R <set>")
-predictor_set <- args[1]
+# For each reader group: its model data, the reader columns to keep, and the output file prefix.
+READER_GROUPS <- list(
+  children = list(model_data_file = "model_data.csv", reader_columns = c("child", "session", "age_months"),
+                   output_prefix = "lm_model_data_"),
+  adults = list(model_data_file = "adult_model_data.csv", reader_columns = "participant",
+                output_prefix = "adult_lm_model_data_")
+)
 
+args <- commandArgs(trailingOnly = TRUE)
+usage <- "Usage: Rscript analysis/make_lm_model_data.R <set> [adults]"
+if (length(args) == 0 || length(args) > 2) stop(usage)
+if (length(args) == 2 && args[2] != "adults") stop(usage)
+predictor_set <- args[1]
+reader_group <- READER_GROUPS[[if (length(args) == 2) "adults" else "children"]]
+
+# The children's rows: the positions the residuals are fit over, for both groups.
 model_data <- read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)
+group_model_data <- read_csv(here("data_clean", reader_group$model_data_file), show_col_types = FALSE)
 pile <- read_csv(here("data_clean", "pile_ngram_surprisal.csv"), show_col_types = FALSE) |>
   rename(story = topic)
 # The word without outer punctuation, as word-predictors strips it: the Pile
@@ -42,9 +64,16 @@ bare_words <- pile |> filter(order == 1) |> select(all_of(WORD_KEYS), bare_word 
 
 # One row per story position (all of them, including sentence-initial words,
 # which are previous words for spillover), with unigram and context surprisal.
-position_predictors <- if (predictor_set == "pile") {
+pile_ngram_order <- if (predictor_set == "pile") {
+  PILE_CONTEXT_ORDER
+} else if (str_detect(predictor_set, "^pile_[2-5]gram$")) {
+  as.integer(str_match(predictor_set, "^pile_([2-5])gram$")[, 2])
+} else {
+  NA_integer_
+}
+position_predictors <- if (!is.na(pile_ngram_order)) {
   pile |>
-    filter(order %in% c(1, PILE_CONTEXT_ORDER)) |>
+    filter(order %in% c(1, pile_ngram_order)) |>
     mutate(name = if_else(order == 1, "unigram_surprisal", "context_surprisal")) |>
     select(all_of(WORD_KEYS), name, ngram_surprisal) |>
     pivot_wider(names_from = name, values_from = ngram_surprisal)
@@ -71,7 +100,7 @@ position_predictors <- if (predictor_set == "pile") {
               unigram_surprisal = (9 - zipf_frequency) * log2(10),
               context_surprisal = surprisal)
 } else {
-  stop("Unknown predictor set '", predictor_set, "': expected pile, pythia_<size> or gpt2_wordfreq")
+  stop("Unknown predictor set '", predictor_set, "': expected pile, pile_<n>gram (n = 2-5), pythia_<size> or gpt2_wordfreq")
 }
 stopifnot(nrow(position_predictors) == nrow(bare_words),
           !anyNA(position_predictors),
@@ -98,22 +127,22 @@ residualized <- analyzed_positions |>
   select(all_of(WORD_KEYS), unigram_surprisal, context_surprisal, context_surprisal_resid,
          prev_unigram_surprisal, prev_context_surprisal, prev_context_surprisal_resid)
 
-lm_model_data <- model_data |>
-  select(child, session, age_months, story, passage, sentence, word_position, word, rt,
+lm_model_data <- group_model_data |>
+  select(all_of(reader_group$reader_columns), story, passage, sentence, word_position, word, rt,
          length, word_in_story) |>
   left_join(residualized, by = WORD_KEYS) |>
   mutate(predictor_set = predictor_set, .before = 1)
 
 stopifnot(
-  nrow(lm_model_data) == nrow(model_data),
-  identical(lm_model_data$rt, model_data$rt),
+  nrow(lm_model_data) == nrow(group_model_data),
+  identical(lm_model_data$rt, group_model_data$rt),
   !anyNA(lm_model_data),
   # residuals are uncorrelated with the unigram (over positions, by construction)
   abs(cor(residualized$context_surprisal_resid, residualized$unigram_surprisal)) < 1e-8,
   abs(cor(residualized$prev_context_surprisal_resid, residualized$prev_unigram_surprisal)) < 1e-8
 )
 
-output_path <- here("data_clean", str_c("lm_model_data_", predictor_set, ".csv"))
+output_path <- here("data_clean", str_c(reader_group$output_prefix, predictor_set, ".csv"))
 write_csv(lm_model_data, output_path)
 message("Wrote ", nrow(lm_model_data), " rows to ", output_path, ". Over ", nrow(residualized),
         " analyzed positions: r(context, unigram) = ",

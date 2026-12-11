@@ -1,8 +1,9 @@
 #!/bin/bash
 # Fit one pre-registered model on Engaging (4 chains x 4 threads). Submit from
 # the repo root on the cluster:
-#   sbatch analysis/cluster/fit_model.slurm <name>
+#   sbatch analysis/cluster/fit_model.slurm <name> [adults]
 #   sbatch analysis/cluster/fit_model.slurm b_two_task
+#   sbatch analysis/cluster/fit_model.slurm b_two_task adults   # fit to the adult control
 # Names: Rscript analysis/fit_prereg_models.R list. To submit all of them, use
 # analysis/cluster/submit_all.sh.
 #SBATCH --job-name=kid-maze-fit
@@ -16,10 +17,11 @@
 #SBATCH --output=analysis/cluster/logs/fit_%x_%j.out
 
 set -eo pipefail
-if [ "$#" -ne 1 ]; then
-  echo "Usage: sbatch analysis/cluster/fit_model.slurm <name>" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "Usage: sbatch analysis/cluster/fit_model.slurm <name> [adults]" >&2
   exit 1
 fi
 source analysis/cluster/env.sh
-echo "Fitting: $1"
-Rscript analysis/fit_prereg_models.R model "$1"
+echo "Fitting: $*"
+# fit_prereg_models.R checks the optional second argument
+Rscript analysis/fit_prereg_models.R model "$@"

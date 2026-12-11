@@ -771,13 +771,23 @@ item_errors |>
 
 ### Errors over the course of the study
 
-One line per story and story order, so the lines break where the first story ends.
+One line per story and story order, so the lines break where the first story ends. The grey band marks the switch to the second story: after sentence 25 if the dinosaur story came first, after 24 if the whale story did.
 
 ```{r errors-by-order}
+# Sentence number in the session after which the second story starts, for
+# each possible first story; reused in the later session plots.
+story_switch_after <- passages |>
+  summarize(n_sentences = n_distinct(sentence), .by = topic) |>
+  pull(n_sentences)
+stopifnot(length(story_switch_after) == 2, sum(story_switch_after) == N_PASSAGE_SENTENCES)
+story_switch_band <- annotate("rect", xmin = min(story_switch_after) + 0.5, xmax = max(story_switch_after) + 0.5,
+                              ymin = -Inf, ymax = Inf, fill = "grey85", alpha = 0.6)
+
 study_words |>
   summarize(error_rate = mean(error), .by = c(sentence_order, topic, story_position)) |>
   ggplot(aes(x = sentence_order, y = error_rate, color = topic, shape = story_position,
              linetype = story_position, group = interaction(topic, story_position))) +
+  story_switch_band +
   geom_point(size = 2) +
   geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.7) +
   scale_color_manual(values = STORY_COLORS) +
@@ -801,7 +811,7 @@ Points are means over readers for each sentence position. For each reader and se
 * accuracy is the proportion of words whose first selection was correct (not counting the first word, which is paired with "---" or "x-x-x");
 * RT is the geometric mean RT of correct first selections, between `r MIN_RT` and `r MAX_RT` ms, also not counting the first word.
 
-The line is a loess smooth through the points. Kids are grouped as in the plot of RT for correct vs. error selections (in the exclusions section); adults are grouped by the same `r ACCURACY_THRESHOLD` accuracy threshold.
+The line is a loess smooth through the points. In the children's panel, the grey band is the switch to the second story (after sentence 24 or 25, depending on which story came first). Kids are grouped as in the plot of RT for correct vs. error selections (in the exclusions section); adults are grouped by the same `r ACCURACY_THRESHOLD` accuracy threshold.
 
 A sentence's position is confounded with its content and difficulty, since the stories always ran in the same order. For the children, the order of the two stories varied, which spreads this out somewhat. For the adults, each position comes from fewer stories late in the session, because the stories differ in length.
 
@@ -855,6 +865,11 @@ plot_progress <- function(measure, y_label, title) {
   progress_means |>
     filter(n_readers >= MIN_READERS_PER_POINT) |>
     ggplot(aes(x = session_sentence, y = .data[[measure]], color = status, shape = status)) +
+    # the switch to the second story, in the children's panel only
+    geom_rect(data = tibble(sample = factor("children (this study)", levels = levels(progress_means$sample))),
+              aes(xmin = min(story_switch_after) + 0.5, xmax = max(story_switch_after) + 0.5,
+                  ymin = -Inf, ymax = Inf),
+              inherit.aes = FALSE, fill = "grey85", alpha = 0.6) +
     geom_point(alpha = 0.5, size = 1.5) +
     geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 1) +
     facet_wrap(~ sample, scales = "free_x") +
@@ -986,7 +1001,9 @@ plot_trajectories("rt", "RT, correct selections (ms, log scale)",
 
 ## What are the low-accuracy children doing?
 
-Three exploratory looks at the errors, all on the non-repeat sessions, grouped by status as in the per-child trajectories above. Each asks whether the low-accuracy children read carelessly throughout, or read and then switch to pressing keys without reading (button mashing). As elsewhere, the first word of each sentence is left out.
+Exploratory looks at the errors, all on the non-repeat sessions, grouped by status as in the per-child trajectories above. Each asks whether the low-accuracy children read carelessly throughout, or read and then switch to pressing keys without reading (button mashing). As elsewhere, the first word of each sentence is left out.
+
+The methods, in order: whether errors are faster than the child's own correct selections; whether errors pile up on particular words (about words, not children); cutting each session into segments by accuracy (change points); and a reading/guessing hidden Markov model (HMM). **A summary of what they agree on, and what it suggests for exclusions, is at the end: [Summary across the methods](#summary-methods).**
 
 ```{r mashing-data}
 MIN_WORDS_FOR_SESSION <- 60
@@ -1456,7 +1473,7 @@ finished_segments |>
   knitr::kable(caption = "Share of each status's words in each mode, and sessions with any mashing or struggling segment")
 ```
 
-Every finished session that isn't "reading throughout" as a row, colored by mode along the session, with a gap between segments. Rows are grouped by whether the session has any mashing, else any struggling; within a group, the most accurate are at the top.
+Every finished session that isn't "reading throughout" as a row, colored by mode along the session, with a gap between segments. The black tick on each row is where that child's second story starts. Rows are grouped by whether the session has any mashing, else any struggling; within a group, the most accurate are at the top.
 
 ```{r change-point-timelines, fig.width = 10, fig.height = 7}
 TIMELINE_GROUPS <- c("reading, accuracy changes", "some struggling", "some mashing")
@@ -1472,11 +1489,19 @@ timeline_rows <- session_patterns |>
   mutate(group_label = fct_relabel(group, \(g) str_c(g, " (", table(group)[g], ")")))
 stopifnot(all(timeline_rows$pattern != "reading throughout"), !anyNA(timeline_rows$group))
 
+# Word number (in the session) of each session's first word of the second story.
+second_story_starts <- mashing_words |>
+  summarize(second_story_start = min(word_order[passage == 2]), .by = session)
+stopifnot(all(is.finite(second_story_starts$second_story_start[second_story_starts$session %in% session_patterns$session])))
+
 finished_segments |>
   inner_join(timeline_rows |> select(session, row, group_label), by = "session") |>
   ggplot() +
   geom_rect(aes(xmin = first_word - 0.5 + TIMELINE_GAP_WORDS / 2, xmax = last_word + 0.5 - TIMELINE_GAP_WORDS / 2,
                 ymin = row - 0.45, ymax = row + 0.45, fill = mode)) +
+  geom_segment(data = inner_join(timeline_rows, second_story_starts, by = "session"),
+               aes(x = second_story_start - 0.5, xend = second_story_start - 0.5, y = row - 0.5, yend = row + 0.5),
+               linewidth = 0.6) +
   facet_grid(group_label ~ ., scales = "free_y", space = "free_y", switch = "y") +
   scale_fill_manual(values = SEGMENT_MODE_COLORS) +
   labs(x = "Word number in the session", y = NULL, fill = NULL,
@@ -1498,11 +1523,12 @@ The change points above use accuracy only and put hard cuts between segments. A 
 
 Each session is fit on its own by maximum likelihood (no pooling across children), from 10 random starts, and also with the reading state alone. BIC decides whether the session has any guessing. A guessing episode lasts at least 5 words, and a Beta(20, 1) penalty on both stay probabilities favors longer episodes.
 
-Earlier versions showed why the constraints are there. With no speed constraint (v1), the "guessing" state in most kept sessions was slow errors on hard words. With no minimum episode (v3, v4), the guessing state could collapse onto a single word with an RT SD near 0, where the likelihood has no maximum; in v3 one session's guessing state instead had a log-RT SD of about 27,000, a flat catch-all for a few outlying RTs. Through v6, guessing only had to be faster than reading at the start of the first story. Since the reading mean moves with position and story, the reading state could then take over mashing later in the session: in s159 (v6) it ran at 244–165 ms through the second story, at near-chance accuracy. The version used here is v7, which has v6's settings and keeps guessing faster than reading at every word. v6 is compared with it at the end of this section.
+Earlier versions showed why the constraints are there. With no speed constraint (v1), the "guessing" state in most kept sessions was slow errors on hard words. With no minimum episode (v3, v4), the guessing state could collapse onto a single word with an RT SD near 0, where the likelihood has no maximum; in v3 one session's guessing state instead had a log-RT SD of about 27,000, a flat catch-all for a few outlying RTs. Through v6, guessing only had to be faster than reading at the start of the first story. Since the reading mean moves with position and story, the reading state could then take over mashing later in the session: in s159 (v6) it ran at 244–165 ms through the second story, at near-chance accuracy. The version used here is v7, which has v6's settings and keeps guessing faster than reading at every word. v8 and v9 add a Beta(10, 1) or Beta(20, 1) prior pulling the reading state's accuracy up, so a near-chance "reading" state is penalized. v5, v6, v8 and v9 are compared with v7 at the end of this section.
 
 ```{r guessing-hmm-fits}
 GUESSING_HMM_VARIANTS <- c(v5 = "v5_difficulty_min_run", v6 = "v6_difficulty_min_run_stay_20",
-                           v7 = "v7_guess_faster_throughout")
+                           v7 = "v7_guess_faster_throughout", v8 = "v8_read_accuracy_prior_10",
+                           v9 = "v9_read_accuracy_prior_20")
 # The version shown; the others are only compared with it.
 MAIN_HMM_VARIANT <- "v7"
 LOW_ACCURACY_STATUS <- str_c("excluded: accuracy under ", ACCURACY_THRESHOLD)
@@ -1526,12 +1552,12 @@ AT_SPEED_BOUND_RATIO <- 0.95
 max_read_log_rt_sd <- max(main_hmm_fits$read_log_rt_sd)
 ```
 
-Not every "guessing" state is guessing. A state that fits better than reading alone can also be a stretch of more variable reading. Each session with a guessing state gets a type from the state's median RT and log-RT SD:
+Not every "guessing" state is guessing. The HMM adds a second state whenever two states fit the session better than one (by BIC), whatever that second state turns out to look like. So the "guessing" state is just "the other state", and it needs a look to say what it is. Each session's guessing state gets a type from two numbers: how fast it is (its median RT) and how much its RTs vary (its log-RT SD):
 
-* **at the speed bound**: guessing RT is at least `r 100 * AT_SPEED_BOUND_RATIO`% of the session's fastest reading RT, so the speed constraint is (almost) binding: a more variable state at reading speed, not guessing;
-* **mashing-like**: guessing RT under `r MASHING_RT` ms (the mashing cutoff of the change-point segments) and an SD no wider than the widest reading state (`r round(max_read_log_rt_sd, 2)`, over all sessions);
-* **fast but wide**: under `r MASHING_RT` ms, wider than any reading state;
-* **slow**: `r MASHING_RT` ms or more: careless or variable stretches, not mashing.
+* **mashing-like**: fast (median under `r MASHING_RT` ms, the same cutoff as the mashing segments) and no more variable than reading is in any session (log-RT SD up to `r round(max_read_log_rt_sd, 2)`). Fast, steady, near-chance pressing: what pressing without reading should look like.
+* **fast but wide**: fast on average, but more variable than any reading state. Probably a mix of fast presses and some slower words.
+* **slow**: a median of `r MASHING_RT` ms or more. Too slow for mashing: stretches of slower or more error-prone reading.
+* **at the speed bound**: the model requires guessing to be faster than the session's fastest reading. Here the guessing state is pushed right up against that limit (median RT at least `r 100 * AT_SPEED_BOUND_RATIO`% of the fastest reading RT), which means the fit wanted a second state that is *not* faster than reading: more variable reading, not guessing. The exception is a session that mashes almost throughout: there the "reading" state is itself fast pressing, so the limit is low and a guessing state at the bound can still be mashing (s183, s025 below).
 
 The cutoffs are descriptive, chosen after looking at the v6 fits, like the segment modes above.
 
@@ -1670,7 +1696,182 @@ hmm_fits |>
 
 v7 drops most of v6's slow "guessing" states in kept sessions (guessing at 1–2 s), which were only possible because reading later in the session was faster.
 
-Not done yet: a pooled version, so children with little guessing don't get their guessing parameters from a few words (`analysis/guessing_hmm_pooled.R`, being fit).
+Not done: a pooled version, so children with little guessing don't get their guessing parameters from a few words (`analysis/guessing_hmm_pooled.R`; written, not fit).
+
+### Summary across the methods {#summary-methods}
+
+This section puts the methods above side by side, on the `r nrow(session_patterns)` finished, non-repeat sessions (`r sum(session_patterns$status == "kept")` kept, `r sum(session_patterns$status != "kept")` excluded for accuracy). It asks two things: do the methods agree about what each child is doing, and do they point to an exclusion rule beyond the accuracy cutoff that doesn't depend on which method or settings are used.
+
+| Method | Uses | Flags | Can't see |
+|---|---|---|---|
+| Accuracy (the pre-registered exclusion) | share of first selections correct | sessions under `r ACCURACY_THRESHOLD` | a stretch of mashing in an otherwise good session |
+| Error speed | each error's RT against the child's own correct RTs for that word | children whose errors are faster than their reading | children who mash throughout (correct and wrong presses are equally fast) |
+| Change-point segments | accuracy only, then segment RT to name the mode | stretches of at least `r MIN_SEGMENT_WORDS` words: "mashing" (fast, inaccurate) or "struggling" (slow, inaccurate) | short episodes; it also labels a whole segment at once |
+| HMM (v5–v9) | accuracy and RT together, word by word | words in a fast "guessing" state (at least 5 in a row) | sessions with no reading to compare against (see above) |
+
+Here a word counts as **flagged** by the change points if it's in a mashing segment, and by an HMM version if that version gives the session a guessing state faster than `r MASHING_RT` ms (the mashing cutoff) and the word's probability of that state is over 0.5. Slow guessing states are left out, since they aren't mashing.
+
+```{r summary-flags}
+SUMMARY_FLAG_SHARE <- 0.1
+hmm_word_states <- imap(GUESSING_HMM_VARIANTS, \(variant, label) {
+  read_csv(here("analysis", "models", str_c("guessing_hmm_", variant), "word_states.csv"), show_col_types = FALSE) |>
+    mutate(variant = label)
+}) |>
+  list_rbind() |>
+  inner_join(hmm_fits |> select(session, variant, has_guessing, guess_rt), by = c("session", "variant")) |>
+  mutate(flagged = has_guessing & guess_rt < MASHING_RT & p_guessing > 0.5)
+# Same words in every version, and every one in a change-point segment.
+segment_word_modes <- segment_words |>
+  select(session, segment, word_order) |>
+  inner_join(finished_segments |> select(session, status, segment, mode), by = c("session", "segment"))
+stopifnot(all(count(hmm_word_states, variant)$n == nrow(main_word_states)),
+          nrow(semi_join(hmm_word_states, segment_word_modes, by = c("session", "word_order"))) == nrow(hmm_word_states))
+
+# One row per word and method; the HMM drops only RTs out of range, so the
+# change points are compared on the same words.
+method_words <- bind_rows(
+  segment_word_modes |>
+    semi_join(main_word_states, by = c("session", "word_order")) |>
+    transmute(session, word_order, method = "segments", flagged = mode == "mashing"),
+  hmm_word_states |> transmute(session, word_order, method = str_c("HMM ", variant), flagged)
+) |>
+  left_join(distinct(finished_segments, session, status), by = "session") |>
+  mutate(method = fct_inorder(method))
+stopifnot(!anyNA(method_words$status))
+
+session_flag_shares <- method_words |>
+  summarize(flagged_share = mean(flagged), .by = c(session, status, method))
+```
+
+#### How different are the methods' answers?
+
+Share of words flagged, and agreement with HMM `r MAIN_HMM_VARIANT` word by word (the share of words where both say the same thing, and of the words either one flags, the share both flag):
+
+```{r summary-word-agreement}
+main_method <- str_c("HMM ", MAIN_HMM_VARIANT)
+method_words |>
+  inner_join(method_words |> filter(method == main_method) |> select(session, word_order, main_flagged = flagged),
+             by = c("session", "word_order")) |>
+  summarize(words = n(), flagged_share = mean(flagged), same_answer = mean(flagged == main_flagged),
+            both_of_either = sum(flagged & main_flagged) / sum(flagged | main_flagged), .by = c(status, method)) |>
+  arrange(status, method) |>
+  mutate(across(c(flagged_share, same_answer, both_of_either), \(x) round(x, 3))) |>
+  knitr::kable(col.names = c("status", "method", "words", "share flagged", str_c("same answer as ", MAIN_HMM_VARIANT),
+                             str_c("both flag, of either (", MAIN_HMM_VARIANT, ")")))
+
+hmm_vs_segments <- method_words |>
+  filter(method == main_method) |>
+  select(session, word_order, status, hmm_flagged = flagged) |>
+  inner_join(method_words |> filter(method == "segments") |> select(session, word_order, segment_flagged = flagged),
+             by = c("session", "word_order")) |>
+  summarize(hmm_in_mashing_segment = mean(segment_flagged[hmm_flagged]),
+            mashing_segment_hmm_flagged = mean(hmm_flagged[segment_flagged]), .by = status)
+```
+
+The five HMM versions give nearly the same answer for every word, so the choice among them doesn't matter for this. The change points and the HMM differ much more. In kept sessions, `r round(100 * hmm_vs_segments$hmm_in_mashing_segment[hmm_vs_segments$status == "kept"])`% of the words the HMM flags are in a mashing segment; the rest are in short episodes the change points can't cut out. Within mashing segments, the HMM flags `r round(100 * hmm_vs_segments$mashing_segment_hmm_flagged[hmm_vs_segments$status == "kept"])`% of words (kept sessions) and `r round(100 * hmm_vs_segments$mashing_segment_hmm_flagged[hmm_vs_segments$status != "kept"])`% (low-accuracy sessions), putting the rest, often slower and correct, in the reading state. So the segment method gives longer stretches, and the HMM picks out the fast, wrong-or-lucky presses within them.
+
+Every session that any method flags at least `r 100 * SUMMARY_FLAG_SHARE`% of the words in, or that has any mashing segment, as one panel. Each row is one method, colored where it flags a word; the dashed line is where the second story starts. Low-accuracy sessions first, then kept; within each, from least to most accurate.
+
+```{r summary-flag-timelines, fig.width = 11, fig.height = 16}
+summary_sessions <- session_flag_shares |>
+  summarize(any_flag = any(flagged_share >= SUMMARY_FLAG_SHARE | (method == "segments" & flagged_share > 0)),
+            .by = c(session, status)) |>
+  filter(any_flag) |>
+  left_join(session_accuracy |> select(session, accuracy), by = "session") |>
+  arrange(status == "kept", accuracy) |>
+  mutate(panel = fct_inorder(str_c(session, " (", if_else(status == "kept", "kept", "low acc."), ", ",
+                                   round(accuracy, 2), ")")))
+
+method_words |>
+  inner_join(summary_sessions |> select(session, panel), by = "session") |>
+  filter(flagged) |>
+  ggplot(aes(x = word_order, y = fct_rev(method), fill = method == "segments")) +
+  geom_tile(height = 0.8) +
+  geom_vline(data = inner_join(summary_sessions, second_story_starts, by = "session"),
+             aes(xintercept = second_story_start - 0.5), linetype = "dashed", color = "grey40") +
+  facet_wrap(~ panel, ncol = 4) +
+  scale_y_discrete(drop = FALSE) +
+  scale_fill_manual(values = c(`TRUE` = SEGMENT_MODE_COLORS[["mashing"]], `FALSE` = "#eb6834"),
+                    labels = c(`TRUE` = "in a mashing segment", `FALSE` = "fast guessing (HMM)")) +
+  labs(x = "Word number in the session", y = NULL, fill = NULL,
+       title = "Where each method flags mashing, session by session",
+       subtitle = str_c(nrow(summary_sessions), " sessions. Dashed: start of the second story.")) +
+  theme(legend.position = "top", strip.text = element_text(size = 8), axis.text.y = element_text(size = 7),
+        plot.title.position = "plot")
+```
+
+The same sessions as numbers, with the other measures: segment patterns, the `r MAIN_HMM_VARIANT` guessing type, and the median error residual (negative: errors faster than the child's correct selections).
+
+<details><summary>Table: flagged sessions, all methods</summary>
+
+```{r summary-session-table}
+summary_sessions |>
+  select(session, status, accuracy) |>
+  left_join(session_flag_shares |>
+              mutate(flagged_share = round(flagged_share, 2)) |>
+              pivot_wider(names_from = method, values_from = flagged_share) |>
+              select(-status), by = "session") |>
+  left_join(session_patterns |> select(session, pattern), by = "session") |>
+  left_join(main_hmm_fits |> select(session, guessing_type), by = "session") |>
+  left_join(session_error_speed |> select(session, median_residual), by = "session") |>
+  mutate(accuracy = round(accuracy, 2), median_residual = round(median_residual, 2),
+         status = if_else(status == "kept", "kept", "low accuracy")) |>
+  knitr::kable(caption = str_c("Share of each session's words flagged by each method, the change-point pattern, the ",
+                               MAIN_HMM_VARIANT, " guessing type, and the median error residual"))
+```
+
+</details>
+
+#### Candidate exclusions
+
+Each candidate rule, applied to the finished sessions: how many it flags among sessions already excluded for accuracy (it agrees with the accuracy rule there), and how many kept sessions it would newly exclude. "All HMM versions" means the rule holds in each of v5–v9, so it doesn't depend on which version is used. The error-speed rule uses the median error being at least 25% faster than expected (residual under log 0.75).
+
+```{r summary-candidate-rules}
+FAST_ERRORS_RESIDUAL <- log(0.75)
+session_rule_inputs <- session_flag_shares |>
+  mutate(method = if_else(method == "segments", "segments", "hmm")) |>
+  summarize(min_share = min(flagged_share), .by = c(session, status, method)) |>
+  pivot_wider(names_from = method, values_from = min_share, names_prefix = "flagged_") |>
+  left_join(session_error_speed |> select(session, median_residual), by = "session")
+stopifnot(nrow(session_rule_inputs) == nrow(session_patterns))
+
+candidate_rules <- list(
+  `any mashing segment` = \(d) d$flagged_segments > 0,
+  `mashing segments: at least 10% of words` = \(d) d$flagged_segments >= SUMMARY_FLAG_SHARE,
+  `HMM fast guessing: at least 10% of words, all versions` = \(d) d$flagged_hmm >= SUMMARY_FLAG_SHARE,
+  `both: segments and all HMM versions at 10%` = \(d) d$flagged_segments >= SUMMARY_FLAG_SHARE & d$flagged_hmm >= SUMMARY_FLAG_SHARE,
+  `errors 25% faster than expected (median)` = \(d) !is.na(d$median_residual) & d$median_residual < FAST_ERRORS_RESIDUAL
+)
+candidate_rule_results <- imap(candidate_rules, \(rule, label) {
+  flagged <- rule(session_rule_inputs)
+  tibble(rule = label,
+         low_accuracy_flagged = sum(flagged & session_rule_inputs$status != "kept"),
+         kept_newly_excluded = sum(flagged & session_rule_inputs$status == "kept"),
+         kept_sessions = str_flatten_comma(sort(session_rule_inputs$session[flagged & session_rule_inputs$status == "kept"])))
+}) |>
+  list_rbind()
+candidate_rule_results |>
+  knitr::kable(col.names = c("rule", str_c("low-accuracy sessions flagged (of ", sum(session_rule_inputs$status != "kept"), ")"),
+                             str_c("kept sessions newly excluded (of ", sum(session_rule_inputs$status == "kept"), ")"),
+                             "which kept sessions"))
+
+both_rule_kept <- session_rule_inputs |>
+  filter(status == "kept", flagged_segments >= SUMMARY_FLAG_SHARE, flagged_hmm >= SUMMARY_FLAG_SHARE)
+segment_only_kept <- session_rule_inputs |>
+  filter(status == "kept", flagged_segments >= SUMMARY_FLAG_SHARE, flagged_hmm < SUMMARY_FLAG_SHARE)
+kept_mashing_segment_words <- segment_word_modes |> filter(status == "kept", mode == "mashing")
+kept_words_total <- segment_word_modes |> filter(status == "kept") |> nrow()
+```
+
+A word-level alternative: instead of dropping sessions, drop the words in mashing segments of kept sessions. That's `r nrow(kept_mashing_segment_words)` words (`r round(100 * nrow(kept_mashing_segment_words) / kept_words_total, 1)`% of the kept sessions' words) from `r n_distinct(kept_mashing_segment_words$session)` sessions (`r str_flatten_comma(sort(unique(kept_mashing_segment_words$session)))`).
+
+**What this suggests.**
+
+* The accuracy cutoff already does most of the work. `r candidate_rule_results$low_accuracy_flagged[candidate_rule_results$rule == "both: segments and all HMM versions at 10%"]` of the `r sum(session_rule_inputs$status != "kept")` low-accuracy sessions are flagged by both the segments and every HMM version, so the methods agree that most of these children mash for much of the session.
+* Among kept sessions, the only one flagged at `r 100 * SUMMARY_FLAG_SHARE`% by the change points *and* every HMM version is `r if (nrow(both_rule_kept) == 0) "none" else str_flatten_comma(both_rule_kept$session)`. `r if (nrow(segment_only_kept) > 0) str_c(str_flatten_comma(segment_only_kept$session), " ", if (nrow(segment_only_kept) == 1) "has" else "have", " a long mashing segment, but the HMM flags under ", 100 * SUMMARY_FLAG_SHARE, "% of the words, because it keeps the slower or correct words of the segment in the reading state.") else ""` A session rule that has to agree across methods would add very few exclusions.
+* The HMM alone flags some kept sessions with no mashing segment, in short scattered episodes. The versions agree on these, but the change points don't see them, and the simulation shows the HMM finds short fast episodes well, so these are plausible brief lapses rather than a switch to mashing. They are a small share of each session's words.
+* Error speed doesn't separate children well: the sessions it flags overlap little with the others, and it can't see mashing throughout by design.
+* So no session-level rule beyond the accuracy cutoff is robust across methods except for one session (`r str_flatten_comma(both_rule_kept$session)`). The smallest addition that the methods support is word-level: drop the words in the mashing segments of the `r n_distinct(kept_mashing_segment_words$session)` kept sessions that have one (`r round(100 * nrow(kept_mashing_segment_words) / kept_words_total, 1)`% of kept words), as a robustness check on the main models rather than a new exclusion. The cutoffs here (`r MASHING_RT` ms, `r 100 * SUMMARY_FLAG_SHARE`%) were chosen after looking at these data, so none of these rules is tested.
 
 ### Do predictor slopes differ by accuracy?
 

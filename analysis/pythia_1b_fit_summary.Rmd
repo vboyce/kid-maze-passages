@@ -1,0 +1,32 @@
+---
+title: "brms summary: children's full Pythia-1b linear-lognormal model"
+output:
+  html_document:
+    toc: false
+---
+
+<!--
+The full brms summary() of the children's full-Pythia-1b model
+(x_lm_full_pythia_1b_linear_lognormal), for reading the fit directly. Other
+reports read the smaller saved summaries instead.
+
+Loading the fit takes a few GB, so render it with a memory cap, from the
+project root:
+  systemd-run --user --scope -p MemoryMax=5G Rscript -e 'rmarkdown::render("analysis/pythia_1b_fit_summary.Rmd", output_dir = "analysis/reports")'
+-->
+
+```{r setup, include = FALSE}
+library(here)
+library(brms)
+knitr::opts_chunk$set(echo = FALSE, comment = "")
+
+FIT_FILE <- here("analysis", "models", "exploratory", "x_lm_full_pythia_1b_linear_lognormal.rds")
+if (!file.exists(FIT_FILE)) stop("Missing fit: ", FIT_FILE)
+fit <- readRDS(FIT_FILE)
+```
+
+Fit file: `analysis/models/exploratory/x_lm_full_pythia_1b_linear_lognormal.rds`. The model is linear-lognormal: $\text{RT} \sim \text{lognormal}(\log \eta, \sigma)$, with $\eta$ (the median RT in ms) linear in the predictors. So `eta_` coefficients and SDs are in ms; `sigma` is on the log scale.
+
+```{r summary}
+summary(fit)
+```

@@ -10,6 +10,16 @@
 #                                                      # (x_lm_* models need
 #                                                      # data_clean/lm_model_data_<set>.csv)
 #   Rscript analysis/fit_prereg_models.R model <name>  # fit one full model (one cluster job)
+#   Rscript analysis/fit_prereg_models.R list-adults   # print the names of the models fit to the adults
+#   Rscript analysis/fit_prereg_models.R model <name> adults
+#                                                      # fit one model to the adult control
+#
+# Adults (agreed 2026-12-05): the adult control (data_clean/adult_model_data.csv,
+# analysis/make_adult_model_data.R) gets the children's goal B, goal C and
+# exploratory models, with the same formulas and priors; not goal D, which is
+# about age. Their predictors are z-scored with the children's means and SDs, so
+# a coefficient is per the same change in the predictor in both groups. Their
+# fits go to analysis/models/adults/<set>/.
 #
 # The full models are fit on Engaging, one job per model; see analysis/cluster/.
 # Each goal C fit has its PSIS-LOO stored in the saved .rds (fit$criteria$loo),
@@ -20,7 +30,8 @@
 # an exploratory linear-lognormal version of it; its fits go to
 # analysis/models/goal_d/.
 #
-# Reads data_clean/model_data.csv (written by analysis/make_model_data.R).
+# Reads data_clean/model_data.csv (written by analysis/make_model_data.R); for
+# the adults, also data_clean/adult_model_data.csv (analysis/make_adult_model_data.R).
 # brms refits a saved model only if its data, formula, or priors changed
 # (file_refit = "on_change"), so rerunning is cheap. It does not refit when only
 # ITER/WARMUP change; fit_model() stops in that case.
@@ -80,9 +91,48 @@ LINEAR_LOGNORMAL_PRIORS <- c(
   prior(exponential(2), class = sigma)
 )
 
-read_model_data <- function() {
+READER_GROUPS <- c("children", "adults")
+
+check_reader_group <- function(reader_group) {
+  if (length(reader_group) != 1 || !reader_group %in% READER_GROUPS) {
+    stop("Unknown reader group '", reader_group, "'; expected one of ", str_flatten_comma(READER_GROUPS))
+  }
+}
+
+# The children's fits go to analysis/models/<set>/, as before the adults were added.
+model_set_dir <- function(set, reader_group) {
+  check_reader_group(reader_group)
+  if (reader_group == "children") set else file.path("adults", set)
+}
+
+# Adds <column>_z for each column, z-scored with the means and SDs of the
+# same column in `reference` (the children's data).
+add_z_scores_from <- function(data, columns, reference) {
+  stopifnot(all(columns %in% names(data)), all(columns %in% names(reference)))
+  for (column in columns) {
+    data[[str_c(column, "_z")]] <- (data[[column]] - mean(reference[[column]])) / sd(reference[[column]])
+  }
+  data
+}
+
+# Reads an adult data file and names its reader column `child`. The formulas
+# group by `child`; renaming that term for everyone would change the formula
+# of every saved children's fit, and file_refit = "on_change" would refit them.
+read_adult_data <- function(file) {
+  adult_data <- read_csv(here("data_clean", file), show_col_types = FALSE)
+  stopifnot(!anyNA(adult_data), "participant" %in% names(adult_data), !"child" %in% names(adult_data))
+  rename(adult_data, child = participant)
+}
+
+read_model_data <- function(reader_group) {
+  check_reader_group(reader_group)
   model_data <- read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE)
   stopifnot(!anyNA(model_data), all(PREDICTOR_COLUMNS %in% names(model_data)))
+  if (reader_group == "adults") {
+    return(read_adult_data("adult_model_data.csv") |>
+             add_z_scores_from(PREDICTOR_COLUMNS, reference = model_data) |>
+             add_design_columns())
+  }
   # Age in years, centered on the mean age of the children (not of the words,
   # which would weight children who have more words), for goal D.
   mean_child_age_months <- mean(distinct(model_data, child, age_months)$age_months)
@@ -156,6 +206,7 @@ linear_lognormal_init <- function(formula, data) {
 }
 
 # prior: the RT scale's priors (above) unless given.
+# set: the folder under analysis/models/ (model_set_dir() for the reader group).
 fit_model <- function(name, formula, rt_scale, data, set, prior = NULL) {
   dir.create(here("analysis", "models", set), recursive = TRUE, showWarnings = FALSE)
   start <- Sys.time()
@@ -305,11 +356,39 @@ lm_predictors_formula <- bf(
   nl = TRUE
 )
 
-read_lm_model_data <- function(predictor_set) {
+# Exploratory (agreed 2026-11-30): the Pythia predictor-source models with the
+# full set of spillover terms. lm_predictors_formula has only the previous
+# word's residualized higher-order surprisal; this adds the previous word's
+# unigram surprisal, length, and their interaction, as the full-predictors
+# model has for frequency and length. One model per Pythia size, so the sizes
+# can be compared again with LOO.
+lm_full_model_name <- function(pythia_size) str_c("x_lm_full_pythia_", pythia_size, "_linear_lognormal")
+lm_full_model_names <- lm_full_model_name(PYTHIA_SIZES)
+LM_FULL_PREDICTOR_COLUMNS <- c(LM_PREDICTOR_COLUMNS, "prev_unigram_surprisal", "prev_length")
+lm_full_predictors_formula <- bf(
+  rt ~ log(eta),
+  eta ~ 1 + context_surprisal_resid_z + unigram_surprisal_z * length_z +
+    prev_context_surprisal_resid_z + prev_unigram_surprisal_z * prev_length_z +
+    word_in_story_z * story_order_c +
+    (1 + context_surprisal_resid_z + unigram_surprisal_z * length_z +
+       prev_context_surprisal_resid_z + prev_unigram_surprisal_z * prev_length_z + word_in_story_z | child) +
+    (1 + story_order_c | word_id),
+  nl = TRUE
+)
+
+read_lm_model_data <- function(predictor_set, reader_group) {
+  check_reader_group(reader_group)
   lm_model_data <- read_csv(here("data_clean", str_c("lm_model_data_", predictor_set, ".csv")),
                             show_col_types = FALSE)
   stopifnot(!anyNA(lm_model_data), all(lm_model_data$predictor_set == predictor_set),
             all(LM_PREDICTOR_COLUMNS %in% names(lm_model_data)))
+  if (reader_group == "adults") {
+    adult_lm_model_data <- read_adult_data(str_c("adult_lm_model_data_", predictor_set, ".csv"))
+    stopifnot(all(adult_lm_model_data$predictor_set == predictor_set))
+    return(adult_lm_model_data |>
+             add_z_scores_from(LM_PREDICTOR_COLUMNS, reference = lm_model_data) |>
+             add_design_columns())
+  }
   lm_model_data |>
     mutate(across(all_of(LM_PREDICTOR_COLUMNS), \(x) as.vector(scale(x)), .names = "{.col}_z")) |>
     add_design_columns()
@@ -344,10 +423,95 @@ GOAL_B_FIXED_PRIORS <- c(
 stopifnot(sum(GOAL_B_FIXED_PRIORS$class == "cor") == 1,
           nrow(GOAL_B_FIXED_PRIORS) == nrow(LINEAR_LOGNORMAL_PRIORS))
 
-exploratory_model_names <- c(FULL_PREDICTORS_NAME, lm_model_names, GOAL_B_FIXED_NAME)
+# A full-predictors Pythia model's predictors, not yet z-scored: the predictor
+# set's lm data plus the previous word's length, which only the model data
+# has. The two must have the same rows in the same order (checked on rt, child
+# and word), so the column can be taken over directly. `files` names the two
+# files, for the error message.
+add_prev_length <- function(lm_model_data, model_data, predictor_set, files) {
+  stopifnot(!anyNA(lm_model_data), all(lm_model_data$predictor_set == predictor_set),
+            !"prev_length" %in% names(lm_model_data))
+  same_rows <- nrow(lm_model_data) == nrow(model_data) &&
+    identical(lm_model_data$rt, model_data$rt) && identical(lm_model_data$child, model_data$child) &&
+    identical(str_c(lm_model_data$story, lm_model_data$sentence, lm_model_data$word_position),
+              str_c(model_data$story, model_data$sentence, model_data$word_position))
+  if (!same_rows) stop(str_flatten(files, " and "), " don't have the same rows")
+  lm_model_data |> mutate(prev_length = model_data$prev_length)
+}
+
+# Data for a full-predictors model of one predictor set (pythia_<size> or
+# pile_<n>gram). model_data: read_model_data() of the same reader group.
+read_lm_full_model_data <- function(predictor_set, model_data, reader_group) {
+  check_reader_group(reader_group)
+  lm_file <- str_c("lm_model_data_", predictor_set, ".csv")
+  child_lm_full_data <- add_prev_length(read_csv(here("data_clean", lm_file), show_col_types = FALSE),
+                                        read_csv(here("data_clean", "model_data.csv"), show_col_types = FALSE),
+                                        predictor_set, files = c(lm_file, "model_data.csv"))
+  if (reader_group == "adults") {
+    adult_lm_file <- str_c("adult_", lm_file)
+    return(add_prev_length(read_adult_data(adult_lm_file), model_data, predictor_set,
+                           files = c(adult_lm_file, "adult_model_data.csv")) |>
+             add_z_scores_from(LM_FULL_PREDICTOR_COLUMNS, reference = child_lm_full_data) |>
+             add_design_columns())
+  }
+  child_lm_full_data |>
+    mutate(across(all_of(LM_FULL_PREDICTOR_COLUMNS), \(x) as.vector(scale(x)), .names = "{.col}_z")) |>
+    add_design_columns()
+}
+
+# Exploratory (agreed 2026-12-08): the goal B reliability model with the
+# full-predictor Pythia-1b predictors (the children's best model by LOO), for
+# the individual-differences question of Yi Ting's R01. As in
+# goal_b_fixed_formula, the population-level part is story-specific and has
+# story order within each story on every term; here that includes word
+# position in the story, so story order x word position is also within story.
+# By child: the intercept and the three current-word main slopes are story-
+# specific, so their story-to-story correlations are the reliabilities; the
+# other by-child slopes of lm_full_predictors_formula are in the same
+# covariance matrix but shared across stories. The by-word effects are
+# lm_full_predictors_formula's. Priors and the LKJ(2) correlation prior are
+# goal_b_fixed's. No LOO: it isn't compared with other models.
+GOAL_B_PYTHIA_SIZE <- "1b"
+GOAL_B_PYTHIA_NAME <- str_c("x_b_task_slopes_order_full_pythia_", GOAL_B_PYTHIA_SIZE, "_linear_lognormal")
+goal_b_pythia_formula <- bf(
+  rt ~ log(eta),
+  eta ~ 1 + story * story_order_c * (context_surprisal_resid_z + unigram_surprisal_z * length_z +
+                                       prev_context_surprisal_resid_z + prev_unigram_surprisal_z * prev_length_z +
+                                       word_in_story_z) +
+    (0 + story + story:context_surprisal_resid_z + story:unigram_surprisal_z + story:length_z +
+       unigram_surprisal_z:length_z + prev_context_surprisal_resid_z + prev_unigram_surprisal_z * prev_length_z +
+       word_in_story_z | child) +
+    (1 + story_order_c | word_id),
+  nl = TRUE
+)
+
+# Exploratory (agreed 2026-12-08): which n-gram window fits RT, after
+# Michaelov & Levy (2026), for children and adults. lm_full_predictors_formula
+# with Pile n-gram surprisal (n = 2 to 5; Stupid Backoff, analysis/make_lm_model_data.R
+# pile_<n>gram) as the higher-order surprisal, residualized on Pile unigram
+# surprisal. n = 1 is the same formula without the higher-order terms (current
+# and previous word), so its data can come from any pile_<n>gram set: their
+# unigram surprisal is the same. Compared with LOO.
+NGRAM_ORDERS <- 2:5
+ngram_model_name <- function(order) str_c("x_lm_full_pile_", order, "gram_linear_lognormal")
+ngram_model_names <- ngram_model_name(NGRAM_ORDERS)
+NGRAM_UNIGRAM_NAME <- "x_lm_full_pile_1gram_linear_lognormal"
+NGRAM_UNIGRAM_DATA_SET <- "pile_2gram"
+ngram_unigram_formula <- bf(
+  rt ~ log(eta),
+  eta ~ 1 + unigram_surprisal_z * length_z + prev_unigram_surprisal_z * prev_length_z +
+    word_in_story_z * story_order_c +
+    (1 + unigram_surprisal_z * length_z + prev_unigram_surprisal_z * prev_length_z + word_in_story_z | child) +
+    (1 + story_order_c | word_id),
+  nl = TRUE
+)
+
+exploratory_model_names <- c(FULL_PREDICTORS_NAME, lm_model_names, lm_full_model_names, GOAL_B_FIXED_NAME,
+                             GOAL_B_PYTHIA_NAME, NGRAM_UNIGRAM_NAME, ngram_model_names)
 
 full_model_names <- c(GOAL_B_NAME, goal_c_specs$name)
 goal_d_model_names <- c(goal_d_half_specs$name, GOAL_D_AGE_NAME, GOAL_D_AGE_LINEAR_LOGNORMAL_NAME)
+adult_model_names <- c(full_model_names, exploratory_model_names)
 
 # One goal D model: a goal C model on one age half (with LOO), or one of the
 # age interaction models on all the data.
@@ -369,27 +533,53 @@ fit_goal_d <- function(name, data, set) {
   add_loo(fit)
 }
 
-fit_one_full_model <- function(name, data) {
+fit_one_full_model <- function(name, data, reader_group) {
+  check_reader_group(reader_group)
+  if (reader_group == "adults" && !name %in% adult_model_names) {
+    stop("'", name, "' is not fit to the adults. Valid names:\n", str_flatten(adult_model_names, "\n"))
+  }
+  set_dir <- \(set) model_set_dir(set, reader_group)
   if (name == GOAL_B_NAME) {
-    run_goal_b(data, set = "full")
+    run_goal_b(data, set = set_dir("full"))
   } else if (name %in% goal_c_specs$name) {
-    fit <- run_goal_c(data, set = "full", specs = goal_c_specs |> filter(name == !!name))[[1]]
+    fit <- run_goal_c(data, set = set_dir("full"), specs = goal_c_specs |> filter(name == !!name))[[1]]
     add_loo(fit)
   } else if (name %in% goal_d_model_names) {
     fit_goal_d(name, data, set = "goal_d")
   } else if (name == FULL_PREDICTORS_NAME) {
     fit <- fit_model(name, full_predictors_formula, rt_scale = "linear_lognormal", data = data,
-                     set = "exploratory")
+                     set = set_dir("exploratory"))
     add_loo(fit)
   } else if (name %in% lm_model_names) {
-    lm_data <- read_lm_model_data(LM_PREDICTOR_SETS[lm_model_names == name])
+    lm_data <- read_lm_model_data(LM_PREDICTOR_SETS[lm_model_names == name], reader_group)
     stopifnot(identical(lm_data$rt, data$rt), identical(lm_data$word_id, data$word_id))
     fit <- fit_model(name, lm_predictors_formula, rt_scale = "linear_lognormal", data = lm_data,
-                     set = "exploratory")
+                     set = set_dir("exploratory"))
+    add_loo(fit)
+  } else if (name %in% lm_full_model_names) {
+    lm_full_data <- read_lm_full_model_data(str_c("pythia_", PYTHIA_SIZES[lm_full_model_names == name]),
+                                            data, reader_group)
+    fit <- fit_model(name, lm_full_predictors_formula, rt_scale = "linear_lognormal", data = lm_full_data,
+                     set = set_dir("exploratory"))
     add_loo(fit)
   } else if (name == GOAL_B_FIXED_NAME) {
-    fit_model(name, goal_b_fixed_formula, rt_scale = "linear_lognormal", data = data, set = "exploratory",
-              prior = GOAL_B_FIXED_PRIORS)
+    fit_model(name, goal_b_fixed_formula, rt_scale = "linear_lognormal", data = data,
+              set = set_dir("exploratory"), prior = GOAL_B_FIXED_PRIORS)
+  } else if (name %in% ngram_model_names) {
+    lm_full_data <- read_lm_full_model_data(str_c("pile_", NGRAM_ORDERS[ngram_model_names == name], "gram"),
+                                            data, reader_group)
+    fit <- fit_model(name, lm_full_predictors_formula, rt_scale = "linear_lognormal", data = lm_full_data,
+                     set = set_dir("exploratory"))
+    add_loo(fit)
+  } else if (name == NGRAM_UNIGRAM_NAME) {
+    lm_full_data <- read_lm_full_model_data(NGRAM_UNIGRAM_DATA_SET, data, reader_group)
+    fit <- fit_model(name, ngram_unigram_formula, rt_scale = "linear_lognormal", data = lm_full_data,
+                     set = set_dir("exploratory"))
+    add_loo(fit)
+  } else if (name == GOAL_B_PYTHIA_NAME) {
+    lm_full_data <- read_lm_full_model_data(str_c("pythia_", GOAL_B_PYTHIA_SIZE), data, reader_group)
+    fit_model(name, goal_b_pythia_formula, rt_scale = "linear_lognormal", data = lm_full_data,
+              set = set_dir("exploratory"), prior = GOAL_B_FIXED_PRIORS)
   } else {
     stop("Unknown model '", name, "'. Valid names:\n",
          str_flatten(c(full_model_names, goal_d_model_names, exploratory_model_names), "\n"))
@@ -411,7 +601,11 @@ check_loo <- function(fit, n_full_rows) {
   loo_result
 }
 
-main <- function(which, model_name = NULL) {
+main <- function(which, model_name = NULL, reader_group = "children") {
+  if (which == "list-adults") {
+    writeLines(adult_model_names)
+    return(invisible())
+  }
   if (which == "list") {
     writeLines(full_model_names)
     return(invisible())
@@ -424,8 +618,9 @@ main <- function(which, model_name = NULL) {
     writeLines(exploratory_model_names)
     return(invisible())
   }
-  model_data <- read_model_data()
+  model_data <- read_model_data(reader_group)
   if (which == "test") {
+    if (reader_group != "children") stop("The test run is for the children's data only")
     set.seed(TEST_SEED)
     test_children <- sample(unique(model_data$child), TEST_N_CHILDREN)
     test_data <- model_data |> filter(child %in% test_children)
@@ -442,15 +637,23 @@ main <- function(which, model_name = NULL) {
     fit_goal_d(str_c("d_younger_", BEST_GOAL_C_NAME), test_data, set = "test")
     fit_goal_d(GOAL_D_AGE_NAME, test_data, set = "test")
   } else if (which == "model") {
-    message("Full data: ", nrow(model_data), " words from ", n_distinct(model_data$child), " children")
-    fit_one_full_model(model_name, model_data)
+    message("Full data (", reader_group, "): ", nrow(model_data), " words from ",
+            n_distinct(model_data$child), " readers")
+    fit_one_full_model(model_name, model_data, reader_group)
   } else {
-    stop("Unknown argument '", which, "'; use test, list, list-d, list-x, or model <name>.")
+    stop("Unknown argument '", which, "'; use test, list, list-d, list-x, list-adults, or model <name> [adults].")
   }
 }
 
 args <- commandArgs(trailingOnly = TRUE)
-usage <- "Usage: Rscript analysis/fit_prereg_models.R test | list | list-d | list-x | model <name>"
-if (length(args) == 0 || length(args) > 2) stop(usage)
-if ((args[1] == "model") != (length(args) == 2)) stop(usage)
-main(args[1], model_name = if (length(args) == 2) args[2] else NULL)
+usage <- paste("Usage: Rscript analysis/fit_prereg_models.R test | list | list-d | list-x | list-adults |",
+               "model <name> [adults]")
+is_model_call <- length(args) >= 1 && args[1] == "model"
+valid_args <- if (is_model_call) {
+  length(args) == 2 || (length(args) == 3 && args[3] == "adults")
+} else {
+  length(args) == 1
+}
+if (!valid_args) stop(usage)
+main(args[1], model_name = if (is_model_call) args[2] else NULL,
+     reader_group = if (length(args) == 3) "adults" else "children")

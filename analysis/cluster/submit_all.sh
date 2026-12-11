@@ -4,20 +4,31 @@
 #   bash analysis/cluster/submit_all.sh        # goal B + the 24 goal C models (25 jobs)
 #   bash analysis/cluster/submit_all.sh d      # goal D: 16 goal C models x 2 age halves,
 #                                              # plus the two age-interaction models (34 jobs)
+#   bash analysis/cluster/submit_all.sh adults # the adult control: goal B, the 24 goal C
+#                                              # models and the 26 exploratory ones (51 jobs)
 #
 # Copying to and from Engaging, from the repo root on the local machine:
 #   rsync -avR analysis/fit_prereg_models.R analysis/cluster/ data_clean/model_data.csv \
 #     kid-maze-passages.Rproj engaging:kid-maze-passages/
 #   rsync -av engaging:kid-maze-passages/analysis/models/full/ analysis/models/full/
 #   rsync -av engaging:kid-maze-passages/analysis/models/goal_d/ analysis/models/goal_d/
+# The adults also need the children's data files (their predictors are z-scored
+# with the children's means and SDs):
+#   rsync -avR analysis/fit_prereg_models.R analysis/cluster/ data_clean/model_data.csv \
+#     data_clean/adult_model_data.csv data_clean/lm_model_data_*.csv data_clean/adult_lm_model_data_*.csv \
+#     kid-maze-passages.Rproj engaging:kid-maze-passages/
+#   rsync -av engaging:kid-maze-passages/analysis/models/adults/ analysis/models/adults/
 
 set -eo pipefail
 source analysis/cluster/env.sh
 mkdir -p analysis/cluster/logs
+reader_group_args=()
+job_prefix=""
 case "${1:-}" in
   "") list_command=list; expected_models=25 ;;
   d) list_command=list-d; expected_models=34 ;;
-  *) echo "Usage: bash analysis/cluster/submit_all.sh [d]" >&2; exit 1 ;;
+  adults) list_command=list-adults; expected_models=51; reader_group_args=(adults); job_prefix="adults_" ;;
+  *) echo "Usage: bash analysis/cluster/submit_all.sh [d | adults]" >&2; exit 1 ;;
 esac
 model_names=$(Rscript analysis/fit_prereg_models.R "$list_command")
 n_models=$(echo "$model_names" | wc -l)
@@ -35,5 +46,5 @@ if [ ! -s "$cmdstan_dir/src/cmdstan/main_threads.o" ]; then
   exit 1
 fi
 for name in $model_names; do
-  sbatch --job-name="$name" analysis/cluster/fit_model.slurm "$name"
+  sbatch --job-name="$job_prefix$name" analysis/cluster/fit_model.slurm "$name" "${reader_group_args[@]}"
 done
