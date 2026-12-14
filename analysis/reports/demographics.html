@@ -1489,13 +1489,13 @@ with the families we kept, with US and Cambridge children, and with other
 published child samples. Background and sources: analysis/docs/chs_population_notes.md.
 
 Reads:
-  data/identifiable/raw/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
+  data/identifiable/expt1/raw/10-19-2026-demographic-snapshots.csv  CHS parent demographic survey, one
       snapshot per response (identifiable; gitignored), and its -dict.csv
-  data/identifiable/hand-coded/participant_key.csv       response uuid -> session/child/family
-  data_clean/sessions.csv, data_clean/model_data.csv
-  analysis/demographic_benchmarks.csv        census benchmarks, with sources
+  data/identifiable/expt1/hand-coded/participant_key.csv       response uuid -> session/child/family
+  data/expt1/sessions.csv, analysis/models/data_for_models/model_data.csv
+  analysis/reports/demographic_benchmarks.csv        census benchmarks, with sources
 Only aggregates are reported; free-text answers are never printed.
-  Rscript -e 'rmarkdown::render("analysis/demographics.Rmd", output_dir = "analysis/reports")'
+  Rscript -e 'rmarkdown::render("analysis/reports/demographics.Rmd", output_dir = "analysis/reports")'
 -->
 <div id="the-data" class="section level1">
 <h1>The data</h1>
@@ -2422,7 +2422,7 @@ other”. “Middle Eastern or North African” is counted as White, as the
 census does. Our question asks about anyone in the child’s immediate
 family, not the child, so this is only approximately comparable.</p>
 <p>The benchmarks are in
-<code>analysis/demographic_benchmarks.csv</code>, each with its
+<code>analysis/reports/demographic_benchmarks.csv</code>, each with its
 universe, year, and source. Their universes differ: race is for children
 aged 8–12 (US) or 5–14 (Cambridge, Middlesex); <strong>education for
 Cambridge and Middlesex is all adults 25+</strong>, because no

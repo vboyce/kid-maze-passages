@@ -37,7 +37,7 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           # Upload entire repository
-          path: 'deploy_experiment/'
+          path: 'experiment/expt1_adult/deploy/'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -1,9 +1,9 @@
 #!/bin/bash
 # Pull the goal B Pythia-1b reliabilities and the n-gram LOO out of their fits
-# on Engaging (analysis/extract_new_fit_results.R). Submit from the repo root on the cluster:
+# on Engaging (analysis/models/extract_new_fit_results.R). Submit from the repo root on the cluster:
 #   sbatch analysis/cluster/extract_new_fit_results.slurm
 # Copy the result back (small) from the repo root on the local machine:
-#   rsync -av engaging:kid-maze-passages/analysis/models/new_fit_results.rds analysis/models/
+#   rsync -av engaging:kid-maze-passages/analysis/models/model_results/new_fit_results.rds analysis/models/model_results/
 #SBATCH --job-name=kid-maze-new-results
 #SBATCH --partition=ou_bcs_normal
 #SBATCH --account=mit_general
@@ -14,4 +14,4 @@
 
 set -eo pipefail
 source analysis/cluster/env.sh
-Rscript analysis/extract_new_fit_results.R
+Rscript analysis/models/extract_new_fit_results.R

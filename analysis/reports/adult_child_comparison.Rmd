@@ -1,0 +1,1108 @@
+---
+title: "Children vs. adults in A-maze: the study 1 materials"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+knit: (function(input, ...) rmarkdown::render(input, output_dir = here::here("analysis", "reports")))
+params:
+  # FALSE only for a render made before analysis/models/model_results/new_fit_results.rds
+  # exists: the goal B Pythia-1b and n-gram results are then left out, and the
+  # report says so at the top and in their sections.
+  include_new_fit_results: true
+---
+
+<!--
+Side-by-side comparison of the study 1 children with the adult control: adults
+on Prolific who did the expt-1 study itself (same practice, stories,
+distractors and interface; experiment/expt1_adult/). The analyses follow
+Natural Stories Maze (NS-Maze; Boyce & Levy 2023, Glossa Psycholinguistics,
+doi:10.5070/G6011190) where they apply. Reads:
+  data/expt1/maze.csv, sessions.csv                      (children; analysis/data_prep/import_data.R)
+  data/expt1_adult/maze.csv, adult_participants.csv      (adults; analysis/data_prep/import_adult.R)
+  analysis/predictors/output/word_predictors.csv                         (the same words for both)
+  analysis/models/model_results/[adults/]{full,exploratory}_summaries/  (model sections; made by
+      Rscript analysis/models/summarise_prereg_fits.R [x] [adults], four runs in all)
+  analysis/models/data_for_models/[adult_]lm_model_data_pythia_1b.csv         (reliability sections)
+  analysis/models/model_results/[adults/]child_effects/x_lm_full_pythia_1b_linear_lognormal.rds
+                                                         (analysis/models/extract_child_effects.R, on Engaging)
+  analysis/models/model_results/new_fit_results.rds                    (goal B Pythia-1b and n-gram fits;
+                                                          analysis/models/extract_new_fit_results.R, on Engaging)
+Then:
+  Rscript -e 'rmarkdown::render("analysis/reports/adult_child_comparison.Rmd", output_dir = "analysis/reports")'
+-->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(here)
+# Exclusion rules and constants (ACCURACY_THRESHOLD, MIN_RT, MAX_RT, ...).
+source(here("analysis", "data_prep", "exclusions.R"))
+
+theme_set(theme_minimal(base_size = 12) + theme(panel.grid.minor = element_blank()))
+STATUS_COLORS <- c("kept" = "#2a78d6", "excluded: accuracy under 0.8" = "#eb6834",
+                   "excluded: other reason" = "#1baf7a")
+STATUS_SHAPES <- c("kept" = 16, "excluded: accuracy under 0.8" = 17, "excluded: other reason" = 15)
+GROUP_COLORS <- c(children = "#2a78d6", adults = "#eb6834")
+EVERYONE_COLOR <- "#0b0b0b"
+stopifnot(names(STATUS_COLORS)[2] == str_c("excluded: accuracy under ", ACCURACY_THRESHOLD))
+
+N_SPLITS <- 200          # random split-halves for the reliability estimates
+MIN_READERS_PER_POINT <- 5
+set.seed(2026)
+```
+
+```{r data}
+# ---- Children ----
+sessions <- read_csv(here("data", "expt1", "sessions.csv"), show_col_types = FALSE)
+maze <- read_csv(here("data", "expt1", "maze.csv"), show_col_types = FALSE)
+passage_words <- maze |> filter(!is_practice)
+session_accuracy <- compute_session_accuracy(passage_words)
+exclusion_flags <- compute_exclusion_flags(sessions, session_accuracy)
+analysis_sessions <- select_analysis_sessions(exclusion_flags)
+child_status <- exclusion_flags |>
+  transmute(reader = session,
+            status = case_when(reader %in% analysis_sessions ~ "kept",
+                               did_not_finish | repeat_of_finished | repeat_of_unfinished ~
+                                 "excluded: other reason",
+                               low_accuracy ~ names(STATUS_COLORS)[2]))
+stopifnot(!anyNA(child_status$status))
+
+child_words <- passage_words |>
+  transmute(group = "children", reader = session, story = topic, story_position = passage,
+            sentence, word_position, correct, rt) |>
+  left_join(child_status, by = "reader")
+
+# ---- Adults ----
+# import_adult.R's `kept` applies the same rules as the children's exclusions:
+# one run of the study only, all passage sentences read, accuracy at least
+# ACCURACY_THRESHOLD (computed by the same compute_session_accuracy()).
+adult_participants <- read_csv(here("data", "expt1_adult", "participants.csv"), show_col_types = FALSE)
+adult_maze <- read_csv(here("data", "expt1_adult", "maze.csv"), show_col_types = FALSE)
+adult_status <- adult_participants |>
+  transmute(reader = participant,
+            status = case_when(kept ~ "kept",
+                               n_runs > 1 | !finished_passages ~ "excluded: other reason",
+                               accuracy < ACCURACY_THRESHOLD ~ names(STATUS_COLORS)[2]))
+stopifnot(!anyNA(adult_status$status), !anyDuplicated(adult_status$reader))
+
+adult_words <- adult_maze |>
+  filter(!is_practice) |>
+  transmute(group = "adults", reader = participant, story, story_position = passage,
+            sentence, word_position, correct, rt) |>
+  left_join(adult_status, by = "reader")
+
+# ---- Word predictors (analysis/predictors/gpt2_word_predictors.py): the same words for both groups ----
+# Previous-word predictors are the previous word in the story.
+predictors <- read_csv(here("analysis", "predictors", "output", "word_predictors.csv"), show_col_types = FALSE) |>
+  select(story = topic, sentence, word_position, length, zipf_frequency, surprisal) |>
+  arrange(story, sentence, word_position) |>
+  mutate(across(c(length, zipf_frequency, surprisal), lag, .names = "prev_{.col}"), .by = story)
+
+# One row per reader and word, with the predictors. The first word of each
+# sentence is dropped (paired with "---").
+words <- bind_rows(child_words, adult_words) |>
+  arrange(group, reader, story_position, sentence, word_position) |>
+  # A word is "after a mistake" if an earlier word in its sentence had an
+  # error on the first selection (NS-Maze's GAMs used only words before any mistake).
+  mutate(after_mistake = lag(cumsum(correct == 0), default = 0) > 0,
+         .by = c(group, reader, story, sentence)) |>
+  filter(word_position > 1) |>
+  left_join(predictors, by = c("story", "sentence", "word_position")) |>
+  mutate(group = factor(group, levels = names(GROUP_COLORS)),
+         status = factor(status, levels = names(STATUS_COLORS)))
+stopifnot(!anyNA(words$surprisal), !anyNA(words$length), !anyNA(words$status),
+          nrow(words) == nrow(filter(bind_rows(child_words, adult_words), word_position > 1)))
+
+# The words for RT effect estimates, following NS-Maze: correct, before any
+# mistake in the sentence, RT in range, and with a frequency for the word and
+# the previous word.
+rt_words <- words |>
+  filter(correct == 1, !after_mistake, rt >= MIN_RT, rt <= MAX_RT,
+         !is.na(zipf_frequency), !is.na(prev_zipf_frequency))
+
+readers <- words |>
+  summarize(accuracy = mean(correct),
+            mean_rt = mean(rt[rt >= MIN_RT & rt <= MAX_RT]),
+            words = n(), .by = c(group, reader, status))
+```
+
+`r if (!params$include_new_fit_results) "**This render leaves out the goal B Pythia-1b and n-gram results** (rendered with include_new_fit_results = FALSE, before they were extracted from the fits)."`
+
+**New on 2026-12-11:** the last three sections, "Reader-to-reader reliability and session length", "How reader effects covary", and "N-gram window".
+
+# The two data sets
+
+```{r samples}
+readers |>
+  count(group, status) |>
+  pivot_wider(names_from = status, values_from = n, values_fill = 0) |>
+  knitr::kable(caption = "Readers by group and exclusion status")
+```
+
+|  | children (study 1) | adults (Prolific) |
+|---|---|---|
+| who | 8–12-year-olds on Children Helping Science, unpaid apart from a gift card draw | Prolific participants, paid; fluent in English, approval rate ≥ 95%, desktop or laptop |
+| text | two ~300-word stories (dinosaurs, whales), in random order, 49 sentences in all | the same |
+| after a mistake | must select the right word before going on | the same |
+| exclusions | did not finish, repeat sessions, accuracy under `r ACCURACY_THRESHOLD` | did not finish, did the study twice, accuracy under `r ACCURACY_THRESHOLD` |
+
+The adults did the children's study itself: the same practice, stories, distractors, pictures, progress bar and pause button, with adult consent and a note that the study was made for children.
+
+**The same rules for both groups.** Accuracy and RT leave out the first word of each sentence. RTs are those of the first selection, and RT averages use RTs from `r MIN_RT` to `r MAX_RT` ms. Both groups read the same words, so they share one set of predictors (`analysis/predictors/gpt2_word_predictors.py`): GPT-2 (small) surprisal in bits, wordfreq Zipf frequency, and length in characters without outer punctuation.
+
+**Not as in the NS-Maze paper.** The paper used several language models, unigram frequency in log2 per billion words from its own corpus counts, and Bayesian mixed models. Here there is one language model, wordfreq frequency (Zipf: log10 per billion), and regressions on by-word mean RTs. The brms models of the children's report, fit to the adults, are separate (`analysis/models/fit_prereg_models.R`, group `adults`).
+
+# Engagement: accuracy and speed
+
+NS-Maze's first question: do people engage with the task? Each point is a reader with any passage words: their accuracy, and their mean RT (all first selections, `r MIN_RT`–`r MAX_RT` ms). In NS-Maze (adults on Mechanical Turk), accuracy was bimodal: most adults were accurate and some sped through near chance, so the paper kept only readers above `r ACCURACY_THRESHOLD`.
+
+```{r engagement, fig.height = 4.5, fig.width = 10}
+ggplot(readers, aes(x = accuracy, y = mean_rt, color = status, shape = status)) +
+  geom_vline(xintercept = ACCURACY_THRESHOLD, color = "grey50", linetype = "dashed") +
+  geom_point(size = 2, alpha = 0.75) +
+  facet_wrap(~ group) +
+  scale_color_manual(values = STATUS_COLORS) +
+  scale_shape_manual(values = STATUS_SHAPES) +
+  labs(x = "Accuracy (first selection)", y = "Mean RT (ms)", color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+
+ggplot(readers, aes(x = accuracy, fill = group)) +
+  geom_histogram(binwidth = 0.025, boundary = 1, color = "white") +
+  geom_vline(xintercept = ACCURACY_THRESHOLD, color = "grey50", linetype = "dashed") +
+  facet_wrap(~ group) +
+  scale_fill_manual(values = GROUP_COLORS, guide = "none") +
+  labs(x = "Accuracy (first selection)", y = "Readers")
+
+readers |>
+  summarize(readers = n(), median_accuracy = round(median(accuracy), 3),
+            below_threshold = sum(accuracy < ACCURACY_THRESHOLD),
+            near_chance = sum(accuracy < 0.6),
+            median_mean_rt_kept = round(median(mean_rt[status == "kept"])), .by = group) |>
+  knitr::kable(col.names = c("group", "readers", "median accuracy",
+                             str_c("accuracy under ", ACCURACY_THRESHOLD), "accuracy under 0.6",
+                             "median mean RT, kept (ms)"))
+```
+
+# Errors and RT across the session
+
+For everyone who read any of the passages, kept or not: how error rates and RTs change from sentence to sentence. Each story is shown separately by its position in the session (the stories ran in random order), so each second-story panel continues where the first left off. Points are means over readers at each sentence (per reader first, then across readers); RTs are geometric means of correct first selections. Black is everyone in the group together. Points from fewer than `r MIN_READERS_PER_POINT` readers are left out; the two stories differ in length, so late positions come from one story.
+
+```{r across-session-data}
+PANELS <- str_c(rep(names(GROUP_COLORS), each = 2), ": ", rep(c("first story", "second story"), times = 2))
+reader_sentences <- words |>
+  mutate(panel = str_c(group, ": ", if_else(story_position == 1, "first story", "second story")),
+         panel = factor(panel, levels = PANELS)) |>
+  summarize(error_rate = mean(correct == 0),
+            rt = exp(mean(log(rt[correct == 1 & rt >= MIN_RT & rt <= MAX_RT]))),
+            .by = c(panel, group, reader, status, sentence))
+
+summarize_positions <- function(d) {
+  d |>
+    summarize(readers = n(), error_rate = mean(error_rate), rt = mean(rt, na.rm = TRUE),
+              .by = c(panel, sentence)) |>
+    filter(readers >= MIN_READERS_PER_POINT)
+}
+by_status <- reader_sentences |> group_by(status) |> group_modify(\(d, g) summarize_positions(d)) |> ungroup()
+everyone <- summarize_positions(reader_sentences)
+
+plot_across <- function(measure, y_label) {
+  ggplot(by_status, aes(x = sentence, y = .data[[measure]], color = status, shape = status)) +
+    geom_point(alpha = 0.35, size = 1.3) +
+    geom_smooth(method = "loess", formula = y ~ x, se = FALSE, linewidth = 0.8) +
+    geom_smooth(data = everyone, aes(x = sentence, y = .data[[measure]]), inherit.aes = FALSE,
+                method = "loess", formula = y ~ x, se = FALSE, color = EVERYONE_COLOR,
+                linewidth = 1.1) +
+    facet_wrap(~ panel, nrow = 1) +
+    scale_color_manual(values = STATUS_COLORS) +
+    scale_shape_manual(values = STATUS_SHAPES) +
+    labs(x = "Sentence number in the story", y = y_label, color = NULL, shape = NULL,
+         caption = "Black line: everyone in the group") +
+    theme(legend.position = "top")
+}
+```
+
+```{r across-session-errors, fig.height = 4.5, fig.width = 14}
+plot_across("error_rate", "Error rate (first selection)")
+```
+
+```{r across-session-rt, fig.height = 4.5, fig.width = 14}
+plot_across("rt", "RT of correct selections (ms; geometric mean)")
+```
+
+# Reliability: split-half correlations
+
+NS-Maze measured sensitivity with split-half correlations: readers of each story are split at random into two halves, RTs are averaged per word within each half and then per sentence, and the two halves' sentence means are correlated across all sentences. This uses kept readers and the RT words above. Each estimate is the mean over `r N_SPLITS` random splits, with the 2.5th and 97.5th percentiles across splits.
+
+Both groups read the same sentences, but there are more kept children than kept adults, and fewer readers per half means noisier means and lower correlations. So the children are also shown subsampled to the adults' number of kept readers per story.
+
+```{r split-half}
+split_half_r <- function(d) {
+  halves <- d |>
+    distinct(story, reader) |>
+    mutate(half = sample(rep(1:2, length.out = n())), .by = story)
+  d |>
+    inner_join(halves, by = c("story", "reader")) |>
+    summarize(rt = mean(rt), .by = c(story, sentence, word_position, half)) |>
+    summarize(rt = mean(rt), .by = c(story, sentence, half)) |>
+    pivot_wider(names_from = half, values_from = rt, names_prefix = "half_") |>
+    filter(!is.na(half_1), !is.na(half_2)) |>
+    with(cor(half_1, half_2))
+}
+subsample_readers <- function(d, n_per_story) {
+  keep <- d |> distinct(story, reader) |> slice_sample(n = n_per_story, by = story)
+  semi_join(d, keep, by = c("story", "reader"))
+}
+
+kept_rt <- rt_words |> filter(status == "kept")
+adult_n_per_story <- kept_rt |> filter(group == "adults") |> distinct(story, reader) |> count(story)
+matched_n <- round(mean(adult_n_per_story$n))
+
+split_results <- bind_rows(
+  tibble(sample = "adults, all kept", r = map_dbl(seq_len(N_SPLITS), \(i) split_half_r(filter(kept_rt, group == "adults")))),
+  tibble(sample = "children, all kept", r = map_dbl(seq_len(N_SPLITS), \(i) split_half_r(filter(kept_rt, group == "children")))),
+  tibble(sample = str_c("children, ", matched_n, " per story"),
+         r = map_dbl(seq_len(N_SPLITS), \(i) split_half_r(subsample_readers(filter(kept_rt, group == "children"), matched_n))))
+)
+split_results |>
+  summarize(mean_r = round(mean(r), 3), lower = round(quantile(r, 0.025), 3),
+            upper = round(quantile(r, 0.975), 3), .by = sample) |>
+  left_join(tibble(sample = c("adults, all kept", "children, all kept", str_c("children, ", matched_n, " per story")),
+                   sentences = c(n_distinct(select(filter(kept_rt, group == "adults"), story, sentence)),
+                                 rep(n_distinct(select(filter(kept_rt, group == "children"), story, sentence)), 2))),
+            by = "sample") |>
+  knitr::kable(col.names = c("sample", "mean r", "2.5%", "97.5%", "sentences"))
+```
+
+Kept readers: adults `r n_distinct(kept_rt$reader[kept_rt$group == "adults"])`, children `r n_distinct(kept_rt$reader[kept_rt$group == "children"])`, each on both stories.
+
+For reference, the NS-Maze paper reported a within-Maze split-half correlation of 0.36 for its adults, on different texts (and 0.23 within self-paced reading). The children's story-to-story reliability of each child's overall speed is in the study 1 report (B1).
+
+# Effect sizes: surprisal, length, frequency
+
+NS-Maze modeled RT on surprisal, length and frequency, with surprisal × length and frequency × length interactions, for the current and the previous word (the previous word to measure spillover). The predictors are centered, not rescaled, so the effects are per bit, per character, and per Zipf unit (×10 frequency). Here, the model is a linear regression on each word's mean RT over kept readers (NS-Maze used such by-word means for its model comparisons and GAMs; its effect estimates came from Bayesian mixed models). Bars are 95% confidence intervals.
+
+```{r effects, fig.height = 5, fig.width = 9}
+TERM_LABELS <- c(surprisal = "surprisal (per bit)", length = "length (per character)",
+                 zipf_frequency = "frequency (per log10 unit)",
+                 `surprisal:length` = "surprisal × length", `length:zipf_frequency` = "frequency × length",
+                 prev_surprisal = "previous word: surprisal", prev_length = "previous word: length",
+                 prev_zipf_frequency = "previous word: frequency",
+                 `prev_surprisal:prev_length` = "previous word: surprisal × length",
+                 `prev_length:prev_zipf_frequency` = "previous word: frequency × length")
+
+word_means <- function(d) {
+  d |>
+    summarize(rt = mean(rt), readers = n(),
+              across(c(surprisal, length, zipf_frequency, prev_surprisal, prev_length, prev_zipf_frequency), first),
+              .by = c(group, story, sentence, word_position)) |>
+    mutate(surprisal_bits = surprisal) |>
+    # centered over both groups together, so the two intercepts are at the same predictor values
+    mutate(across(c(surprisal, length, zipf_frequency, prev_surprisal, prev_length, prev_zipf_frequency),
+                  \(x) x - mean(x)))
+}
+fit_effects <- function(d) {
+  lm(rt ~ surprisal * length + zipf_frequency * length +
+       prev_surprisal * prev_length + prev_zipf_frequency * prev_length, data = d)
+}
+tidy_lm <- function(fit) {
+  ci <- confint(fit)
+  tibble(term = names(coef(fit)), estimate = coef(fit), lower = ci[, 1], upper = ci[, 2])
+}
+kept_means <- word_means(kept_rt)
+effects <- kept_means |>
+  group_by(group) |>
+  group_modify(\(d, g) tidy_lm(fit_effects(d))) |>
+  ungroup()
+stopifnot(all(setdiff(effects$term, "(Intercept)") %in% names(TERM_LABELS)))
+
+effects |>
+  filter(term != "(Intercept)") |>
+  mutate(term = factor(TERM_LABELS[term], levels = rev(TERM_LABELS))) |>
+  ggplot(aes(x = estimate, xmin = lower, xmax = upper, y = term, color = group, shape = group)) +
+  geom_vline(xintercept = 0, color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.4) +
+  scale_color_manual(values = GROUP_COLORS) +
+  labs(x = "Effect on mean RT (ms)", y = NULL, color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+
+effects |>
+  mutate(term = if_else(term == "(Intercept)", "intercept (mean RT at mean predictors)", TERM_LABELS[term]),
+         estimate = str_c(round(estimate, 1), " [", round(lower, 1), ", ", round(upper, 1), "]")) |>
+  select(group, term, estimate) |>
+  pivot_wider(names_from = group, values_from = estimate) |>
+  knitr::kable(caption = str_c("ms, with 95% CI. Words: ",
+                               str_flatten_comma(str_c(count(kept_means, group)$n, " ", count(kept_means, group)$group))))
+```
+
+For reference, the NS-Maze paper reported for its adults, on the Natural Stories (from its mixed models, several language models): surprisal effects of about 10–25 ms per bit, length effects of about 15–20 ms per character, minimal frequency effects, a small surprisal × length interaction, previous-word effects near zero, and an intercept of roughly 880 ms.
+
+# The shape of the surprisal effect
+
+NS-Maze fit GAMs to by-word mean RTs and found that RT rises linearly with current-word surprisal. Here, the GAM is mean RT ~ s(surprisal) + s(previous surprisal) + te(frequency, length) + te(previous frequency, previous length), fit separately for each group. The curve is the predicted mean RT across surprisal, with the other predictors at their means (0, since they are centered), and its 95% confidence band. The rug shows the words' surprisals.
+
+```{r gam, fig.height = 4.5, fig.width = 10}
+fit_gam <- function(d) {
+  mgcv::gam(rt ~ s(surprisal) + s(prev_surprisal) + te(zipf_frequency, length) +
+              te(prev_zipf_frequency, prev_length), data = d, method = "REML")
+}
+gam_curves <- kept_means |>
+  group_by(group) |>
+  group_modify(\(d, g) {
+    fit <- fit_gam(d)
+    grid <- tibble(surprisal = seq(min(d$surprisal), quantile(d$surprisal, 0.99), length.out = 200),
+                   prev_surprisal = 0, zipf_frequency = 0, length = 0,
+                   prev_zipf_frequency = 0, prev_length = 0)
+    pred <- predict(fit, grid, se.fit = TRUE)
+    # surprisal back in bits: add back the mean it was centered on (over both groups)
+    centering_mean <- unique(round(d$surprisal_bits - d$surprisal, 10))
+    stopifnot(length(centering_mean) == 1)
+    grid |> mutate(surprisal_bits = surprisal + centering_mean,
+                   fit = pred$fit, lower = pred$fit - 1.96 * pred$se.fit, upper = pred$fit + 1.96 * pred$se.fit)
+  }) |>
+  ungroup()
+
+word_surprisals <- kept_rt |> distinct(group, story, sentence, word_position, surprisal)
+ggplot(gam_curves, aes(x = surprisal_bits, y = fit)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper, fill = group), alpha = 0.2) +
+  geom_line(aes(color = group), linewidth = 1) +
+  geom_rug(data = word_surprisals, aes(x = surprisal), inherit.aes = FALSE, alpha = 0.1, length = unit(0.03, "npc")) +
+  facet_wrap(~ group) +
+  scale_color_manual(values = GROUP_COLORS, guide = "none") +
+  scale_fill_manual(values = GROUP_COLORS, guide = "none") +
+  labs(x = "Surprisal (bits)", y = "Predicted mean RT (ms)")
+```
+
+# Do excluded readers show word effects?
+
+Readers below the accuracy threshold may be guessing without reading, or reading carelessly. If they read, their RTs and errors should still depend on the words: slower and more error-prone on long, rare, and surprising words. Readers who press keys without reading shouldn't show this.
+
+## RT
+
+For each reader, a regression of RT on the current word's length, frequency, and surprisal (centered over both groups; correct first selections, `r MIN_RT`–`r MAX_RT` ms, not counting first words; here words after a mistake are kept, because low-accuracy readers have few words before their first mistake). Each point is a reader's slope; the bar is the mean across readers with a 95% confidence interval.
+
+```{r excluded-rt-slopes, fig.height = 5, fig.width = 11}
+slope_words <- words |>
+  filter(correct == 1, rt >= MIN_RT, rt <= MAX_RT, !is.na(zipf_frequency)) |>
+  mutate(across(c(length, zipf_frequency, surprisal), \(x) x - mean(x)))
+
+MIN_WORDS_FOR_SLOPES <- 30
+reader_slopes <- slope_words |>
+  group_by(group, reader, status) |>
+  filter(n() >= MIN_WORDS_FOR_SLOPES) |>
+  group_modify(\(d, g) {
+    fit <- lm(rt ~ length + zipf_frequency + surprisal, data = d)
+    tibble(predictor = c("length", "zipf_frequency", "surprisal"), slope = coef(fit)[predictor])
+  }) |>
+  ungroup() |>
+  mutate(predictor = factor(predictor, levels = c("zipf_frequency", "length", "surprisal"),
+                            labels = c("frequency (ms per log10 unit)", "length (ms per character)",
+                                       "surprisal (ms per bit)")))
+
+slope_summary <- reader_slopes |>
+  summarize(readers = n(), mean = mean(slope), lower = mean - qt(0.975, n() - 1) * sd(slope) / sqrt(n()),
+            upper = mean + qt(0.975, n() - 1) * sd(slope) / sqrt(n()),
+            p = t.test(slope)$p.value, .by = c(group, status, predictor))
+
+ggplot(reader_slopes, aes(x = status, y = slope, color = status, shape = status)) +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_jitter(width = 0.2, alpha = 0.35, size = 1.2) +
+  geom_pointrange(data = slope_summary, aes(y = mean, ymin = lower, ymax = upper), color = "black",
+                  shape = 18, size = 0.6) +
+  facet_grid(predictor ~ group, scales = "free", labeller = labeller(predictor = label_wrap_gen(14))) +
+  scale_color_manual(values = STATUS_COLORS, guide = "none") +
+  scale_shape_manual(values = STATUS_SHAPES, guide = "none") +
+  scale_x_discrete(labels = \(x) str_wrap(x, 14)) +
+  labs(x = NULL, y = "Per-reader slope (ms)")
+
+slope_summary |>
+  mutate(across(c(mean, lower, upper), \(x) round(x, 1)), p = signif(p, 2)) |>
+  arrange(predictor, group, status) |>
+  knitr::kable(col.names = c("group", "status", "predictor", "readers", "mean slope", "2.5%", "97.5%",
+                             "t-test p (mean = 0)"),
+               caption = str_c("Readers with at least ", MIN_WORDS_FOR_SLOPES, " RT words"))
+```
+
+## Errors
+
+Error rate by word frequency (deciles of Zipf frequency, within each group), by exclusion status. Each decile's point is the error rate over all its words, so readers with more words count more. A reader who reads should make more errors on rare words; a reader who guesses should be at about 50% everywhere.
+
+```{r excluded-errors, fig.height = 4.5, fig.width = 10}
+words |>
+  filter(!is.na(zipf_frequency)) |>
+  mutate(frequency_decile = ntile(zipf_frequency, 10), .by = group) |>
+  summarize(error_rate = mean(correct == 0), zipf = mean(zipf_frequency), words = n(),
+            .by = c(group, status, frequency_decile)) |>
+  ggplot(aes(x = zipf, y = error_rate, color = status, shape = status)) +
+  geom_hline(yintercept = 0.5, color = "grey60", linetype = "dashed") +
+  geom_line() +
+  geom_point(size = 2) +
+  facet_wrap(~ group) +
+  scale_color_manual(values = STATUS_COLORS) +
+  scale_shape_manual(values = STATUS_SHAPES) +
+  labs(x = "Word frequency (log10; mean of each decile)", y = "Error rate (first selection)",
+       color = NULL, shape = NULL, caption = "Dashed line: chance") +
+  theme(legend.position = "top")
+```
+
+# The models, fit to both groups
+
+The pre-registered goal B and goal C models and the exploratory language-model comparisons (`analysis/reports/prereg_models.html`) were refit to the kept adults with the same formulas and priors (`fit_prereg_models.R ... adults`; agreed 2026-12-05). The adults' predictors are z-scored with the children's means and SDs, so a slope is per the same change in the predictor in both groups. This section reads the fits' summaries (`analysis/models/summarise_prereg_fits.R`, with and without `adults`), and stops if one is stale.
+
+```{r model-summaries}
+library(loo)
+library(posterior)
+# Where each group's fits are, and the prefix of its data files (fit_prereg_models.R).
+GROUP_MODELS_DIR <- c(children = here("analysis", "models", "model_results"), adults = here("analysis", "models", "model_results", "adults"))
+GROUP_DATA_PREFIX <- c(children = "", adults = "adult_")
+PYTHIA_SIZES <- c("14m", "31m", "70m", "160m", "410m", "1b", "1.4b", "2.8b")
+FULL_PREDICTORS_NAME <- "x_full_predictors_linear_lognormal"
+
+# The data files a fit's summary depends on (summarise_prereg_fits.R,
+# read_source_data()): `data`, and for a full-predictor Pythia model also
+# `model_data`, the source of the previous word's length.
+summary_data_files <- function(name, group) {
+  file <- \(f) here("analysis", "models", "data_for_models", str_c(GROUP_DATA_PREFIX[[group]], f))
+  full_pythia_size <- str_match(name, "^x_lm_full_pythia_(.+)_linear_lognormal$")[, 2]
+  predictor_set <- if (is.na(full_pythia_size)) str_match(name, "^x_lm_(.+)_linear_lognormal$")[, 2] else
+    str_c("pythia_", full_pythia_size)
+  if (is.na(predictor_set)) return(c(data = file("model_data.csv")))
+  files <- c(data = file(str_c("lm_model_data_", predictor_set, ".csv")))
+  if (!is.na(full_pythia_size)) files <- c(files, model_data = file("model_data.csv"))
+  files
+}
+
+# Reads one summary from analysis/models/model_results/[adults/]<set>_summaries/ and stops if
+# its fit or data files changed since it was made. An adult summary also
+# records the children's files its z-scores came from.
+read_model_summary <- function(name, set, group) {
+  summary_file <- file.path(GROUP_MODELS_DIR[[group]], str_c(set, "_summaries"), str_c(name, ".rds"))
+  rerun <- str_c("Rscript analysis/models/summarise_prereg_fits.R", if (set == "exploratory") " x" else "",
+                 if (group == "adults") " adults" else "")
+  if (!file.exists(summary_file)) stop(name, " (", group, "): no summary. Run ", rerun)
+  fit_summary <- readRDS(summary_file)
+  provenance <- fit_summary$provenance
+  files <- summary_data_files(name, group)
+  md5 <- \(f) unname(tools::md5sum(f))
+  stale <- c(fit = provenance$fit_md5 != md5(file.path(GROUP_MODELS_DIR[[group]], set, str_c(name, ".rds"))),
+             data = provenance$data_md5 != md5(files[["data"]]))
+  if ("model_data" %in% names(files)) stale["model data"] <- provenance$model_data_md5 != md5(files[["model_data"]])
+  if (group == "adults") {
+    stale["children's data"] <- !identical(provenance$reference_data_md5, md5(summary_data_files(name, "children")))
+  }
+  if (any(stale)) stop(name, " (", group, "): summary is stale (", str_flatten_comma(names(stale)[stale]),
+                       " changed). Run ", rerun)
+  fit_summary
+}
+
+c_names <- str_remove(list.files(file.path(GROUP_MODELS_DIR[["children"]], "full"), pattern = "^c_.*\\.rds$"), "\\.rds$")
+stopifnot(length(c_names) == 24,
+          setequal(c_names, str_remove(list.files(file.path(GROUP_MODELS_DIR[["adults"]], "full"),
+                                                  pattern = "^c_.*\\.rds$"), "\\.rds$")))
+x_names <- c(FULL_PREDICTORS_NAME,
+             str_c("x_lm_", c("pile", str_c("pythia_", PYTHIA_SIZES), "gpt2_wordfreq"), "_linear_lognormal"),
+             str_c("x_lm_full_pythia_", PYTHIA_SIZES, "_linear_lognormal"))
+model_summaries <- map(set_names(c("children", "adults")), \(group) c(
+  map(set_names(c("b_two_task", c_names)), \(n) read_model_summary(n, "full", group)),
+  map(set_names(x_names), \(n) read_model_summary(n, "exploratory", group))
+))
+```
+
+## Convergence
+
+All `r length(model_summaries$adults)` adult fits and their children's counterparts. The children's fits were judged converged at max R-hat ≤ 1.037 (`analysis/docs/prereg_plan.md`, 2026-10-19).
+
+```{r model-convergence}
+model_diagnostics <- map_dfr(model_summaries, \(s) map_dfr(s, "diagnostics", .id = "model"), .id = "group")
+model_diagnostics |>
+  summarise(fits = n(), `max R-hat` = max(max_rhat), `fits with R-hat > 1.02` = sum(max_rhat > 1.02),
+            `min bulk ESS` = min(min_ess_bulk), `divergent transitions` = sum(n_divergent), .by = group) |>
+  knitr::kable(digits = 3)
+model_diagnostics |>
+  filter(max_rhat > 1.02) |>
+  arrange(group, desc(max_rhat)) |>
+  select(group, model, max_rhat, max_rhat_variable, min_ess_bulk) |>
+  knitr::kable(digits = 3, caption = "Fits with max R-hat above 1.02",
+               col.names = c("group", "model", "max R-hat", "parameter", "min bulk ESS"))
+```
+
+## Goal B: reliability across the two stories
+
+The posterior correlation between each reader's effect in the dinosaur story and in the whale story (goal B, log RT). The groups differ in size (`r n_distinct(kept_rt$reader[kept_rt$group == "children"])` children, `r n_distinct(kept_rt$reader[kept_rt$group == "adults"])` adults), so the adults' intervals are wider, and the correlation prior (LKJ(2)) pulls their estimates toward 0 more than the children's.
+
+```{r model-goal-b, fig.height = 3, fig.width = 7}
+RELIABILITY_TERMS <- c(intercept = "", length = ":length_z",
+                       frequency = ":zipf_frequency_z", surprisal = ":surprisal_z")
+reliability_variables <- str_c("cor_child__storydinosaurs", RELIABILITY_TERMS, "__storywhales", RELIABILITY_TERMS)
+goal_b_reliability <- map_dfr(model_summaries, \(s) {
+  draws <- s$b_two_task$draws
+  stopifnot(all(reliability_variables %in% variables(draws)))
+  draws |>
+    subset_draws(variable = reliability_variables) |>
+    summarise_draws(estimate = mean, \(x) quantile2(x, probs = c(0.025, 0.975))) |>
+    mutate(term = factor(names(RELIABILITY_TERMS), levels = names(RELIABILITY_TERMS)))
+}, .id = "group")
+goal_b_reliability |>
+  ggplot(aes(x = estimate, xmin = q2.5, xmax = q97.5, y = fct_rev(term), color = group, shape = group)) +
+  geom_vline(xintercept = 0, color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.4) +
+  scale_x_continuous(limits = c(-1, 1)) +
+  scale_color_manual(values = GROUP_COLORS) +
+  labs(x = "correlation between stories (posterior mean, 95% interval)", y = NULL, color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+goal_b_reliability |>
+  mutate(estimate = sprintf("%.2f [%.2f, %.2f]", estimate, q2.5, q97.5)) |>
+  select(group, term, estimate) |>
+  pivot_wider(names_from = group, values_from = estimate) |>
+  knitr::kable()
+```
+
+## Goal C: which functional form fits best
+
+The 24 goal C models (16 pre-registered, 8 exploratory linear-lognormal), ranked by PSIS-LOO within each group, as ELPD differences from that group's best model. The ELPDs of the two groups are on different data, so only the rankings are comparable, not the numbers.
+
+```{r model-goal-c-loo}
+goal_c_loo <- map_dfr(model_summaries, \(s) {
+  loo_compare(map(s[c_names], "loo")) |>
+    as_tibble(rownames = "model") |>
+    mutate(across(-model, as.numeric), rank = row_number())
+}, .id = "group")
+goal_c_loo |>
+  mutate(difference = sprintf("%.1f (%.1f)", elpd_diff, se_diff)) |>
+  select(group, model, rank, difference) |>
+  pivot_wider(names_from = group, values_from = c(rank, difference)) |>
+  arrange(rank_children) |>
+  mutate(model = str_remove(model, "^c_")) |>
+  select(model, rank_children, difference_children, rank_adults, difference_adults) |>
+  knitr::kable(col.names = c("model", "rank, children", "ELPD difference (SE), children",
+                             "rank, adults", "ELPD difference (SE), adults"))
+```
+
+## Which language model
+
+The predictor-source models of `prereg_models.html`, fit to each group: one-spillover models (Pythia sizes, Pile 5-gram, GPT-2 + wordfreq) and the full-predictor Pythia models, which add the previous word's unigram surprisal and length. Each set is ranked within each group, with the full-predictors model (GPT-2 + wordfreq, other formula) included for reference. Bars are ±2 SE of the difference from the group's best.
+
+```{r model-lm-loo, fig.height = 6.5, fig.width = 10}
+label_x_model <- function(name) {
+  case_when(name == FULL_PREDICTORS_NAME ~ "full predictors (GPT-2 + wordfreq)",
+            str_detect(name, "^x_lm_full_pythia_") ~ str_c("Pythia-", str_match(name, "^x_lm_full_pythia_(.+)_linear")[, 2]),
+            name == "x_lm_pile_linear_lognormal" ~ "Pile 5-gram",
+            name == "x_lm_gpt2_wordfreq_linear_lognormal" ~ "GPT-2 + wordfreq",
+            .default = str_c("Pythia-", str_match(name, "^x_lm_pythia_(.+)_linear")[, 2]))
+}
+LM_SETS <- list(
+  `one spillover term` = c(str_c("x_lm_", c("pile", str_c("pythia_", PYTHIA_SIZES), "gpt2_wordfreq"), "_linear_lognormal"),
+                           FULL_PREDICTORS_NAME),
+  `full previous-word terms` = c(str_c("x_lm_full_pythia_", PYTHIA_SIZES, "_linear_lognormal"), FULL_PREDICTORS_NAME)
+)
+lm_loo <- map_dfr(LM_SETS, \(names) map_dfr(model_summaries, \(s) {
+  loo_compare(map(s[names], "loo")) |> as_tibble(rownames = "model") |> mutate(across(-model, as.numeric))
+}, .id = "group"), .id = "set") |>
+  mutate(label = label_x_model(model), set = fct_inorder(set))
+label_order <- unique(label_x_model(c(LM_SETS[[1]], LM_SETS[[2]])))
+lm_loo |>
+  mutate(label = factor(label, levels = rev(label_order))) |>
+  ggplot(aes(x = elpd_diff, xmin = elpd_diff - 2 * se_diff, xmax = elpd_diff + 2 * se_diff,
+             y = label, color = group, shape = group)) +
+  geom_vline(xintercept = 0, color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.3) +
+  facet_wrap(~ set, scales = "free_y") +
+  scale_color_manual(values = GROUP_COLORS) +
+  labs(x = "ELPD difference from the group's best model in the set (±2 SE)", y = NULL, color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+lm_loo |>
+  mutate(difference = sprintf("%.1f (%.1f)", elpd_diff, se_diff)) |>
+  select(set, group, label, difference) |>
+  pivot_wider(names_from = group, values_from = difference) |>
+  arrange(set, match(label, label_order)) |>
+  knitr::kable(col.names = c("set", "model", "ELPD difference (SE), children", "ELPD difference (SE), adults"))
+```
+
+## Current-word effects across Pythia sizes
+
+The full-predictor Pythia models, one per size, fit to each group. Each size has its own predictors: contextual surprisal (residualized on unigram surprisal) and unigram surprisal both come from that size, so "per SD" is a slightly different amount at each size. The bottom row turns the slopes into ms per bit (or per character) with each size's SD in the children's data, which the z-scores of both groups used. Posterior means with 95% intervals.
+
+```{r model-pythia-size-effects, fig.height = 6, fig.width = 10}
+SIZE_TERMS <- c(context_surprisal_resid_z = "contextual surprisal (resid.)",
+                unigram_surprisal_z = "unigram surprisal", length_z = "length")
+SIZE_TERM_UNITS <- c(context_surprisal_resid_z = "bit", unigram_surprisal_z = "bit", length_z = "character")
+# SD of each raw predictor in the children's data for one size: what its z-scores divided by.
+size_predictor_sds <- map_dfr(set_names(PYTHIA_SIZES), \(size) {
+  size_data <- read_csv(here("analysis", "models", "data_for_models", str_c("lm_model_data_pythia_", size, ".csv")), show_col_types = FALSE)
+  tibble(term = names(SIZE_TERMS), sd = map_dbl(names(SIZE_TERMS), \(t) sd(size_data[[str_remove(t, "_z$")]])))
+}, .id = "size")
+stopifnot(!anyNA(size_predictor_sds$sd))
+size_effects <- map_dfr(model_summaries, \(s) map_dfr(set_names(PYTHIA_SIZES), \(size) {
+  s[[str_c("x_lm_full_pythia_", size, "_linear_lognormal")]]$population
+}, .id = "size"), .id = "group") |>
+  mutate(term = str_remove(term, "^eta_")) |>
+  filter(term %in% names(SIZE_TERMS)) |>
+  left_join(size_predictor_sds, by = c("size", "term"))
+stopifnot(nrow(size_effects) == 2 * length(PYTHIA_SIZES) * length(SIZE_TERMS))
+size_effects_long <- bind_rows(
+  size_effects |> mutate(scale = "ms per SD"),
+  size_effects |> mutate(across(c(Estimate, Q2.5, Q97.5), \(x) x / sd), scale = "ms per bit / character")
+) |>
+  mutate(size = factor(size, levels = PYTHIA_SIZES), term = factor(SIZE_TERMS[term], levels = SIZE_TERMS),
+         scale = fct_inorder(scale))
+ggplot(size_effects_long, aes(x = size, y = Estimate, ymin = Q2.5, ymax = Q97.5, color = group, shape = group)) +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.3) +
+  # rows are different units; within a row, every panel shares the scale
+  facet_grid(scale ~ term, scales = "free_y") +
+  scale_color_manual(values = GROUP_COLORS) +
+  labs(x = "Pythia size", y = NULL, color = NULL, shape = NULL) +
+  theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
+size_effects |>
+  mutate(estimate = sprintf("%.1f [%.1f, %.1f]", Estimate, Q2.5, Q97.5),
+         per_unit = sprintf("%.1f", Estimate / sd), sd = sprintf("%.2f", sd),
+         term = SIZE_TERMS[term], size = factor(size, levels = PYTHIA_SIZES)) |>
+  select(term, size, sd, group, estimate, per_unit) |>
+  pivot_wider(names_from = group, values_from = c(estimate, per_unit), names_vary = "slowest") |>
+  arrange(match(term, SIZE_TERMS), size) |>
+  knitr::kable(col.names = c("term", "size", "children's SD", "children, ms per SD", "children, per unit",
+                             "adults, ms per SD", "adults, per unit"))
+```
+
+## Population-level effects: full-predictor Pythia-1b
+
+Pythia-1b with the full previous-word terms is the children's best predictor-source model. Slopes are in ms of median RT per (children's) SD of each predictor, posterior means with 95% intervals. Per-reader slopes for this model: `child_slopes_x_lm_full_pythia_1b_linear_lognormal.html` and `adult_slopes_x_lm_full_pythia_1b_linear_lognormal.html`.
+
+```{r model-full-pythia-effects, fig.height = 5, fig.width = 9}
+FULL_PYTHIA_1B <- "x_lm_full_pythia_1b_linear_lognormal"
+MODEL_TERM_LABELS <- c(context_surprisal_resid_z = "contextual surprisal (residualized)",
+                       unigram_surprisal_z = "unigram surprisal", length_z = "length",
+                       `unigram_surprisal_z:length_z` = "unigram surprisal × length",
+                       prev_context_surprisal_resid_z = "previous word: contextual surprisal (resid.)",
+                       prev_unigram_surprisal_z = "previous word: unigram surprisal",
+                       prev_length_z = "previous word: length",
+                       `prev_unigram_surprisal_z:prev_length_z` = "previous word: unigram surprisal × length",
+                       word_in_story_z = "word position in story", story_order_c = "story read second",
+                       `word_in_story_z:story_order_c` = "word position × story read second")
+full_pythia_effects <- map_dfr(model_summaries, \(s) s[[FULL_PYTHIA_1B]]$population, .id = "group") |>
+  mutate(term = str_remove(term, "^eta_"))
+stopifnot(setequal(setdiff(full_pythia_effects$term, "Intercept"), names(MODEL_TERM_LABELS)))
+full_pythia_effects |>
+  filter(term != "Intercept") |>
+  mutate(term = factor(MODEL_TERM_LABELS[term], levels = rev(MODEL_TERM_LABELS))) |>
+  ggplot(aes(x = Estimate, xmin = Q2.5, xmax = Q97.5, y = term, color = group, shape = group)) +
+  geom_vline(xintercept = 0, color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.4) +
+  scale_color_manual(values = GROUP_COLORS) +
+  labs(x = "ms of median RT per SD", y = NULL, color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+full_pythia_effects |>
+  mutate(term = if_else(term == "Intercept", "intercept (median RT, ms)", MODEL_TERM_LABELS[term]),
+         estimate = sprintf("%.1f [%.1f, %.1f]", Estimate, Q2.5, Q97.5)) |>
+  select(group, term, estimate) |>
+  pivot_wider(names_from = group, values_from = estimate) |>
+  knitr::kable()
+```
+
+# Reader-to-reader reliability and session length
+
+## How to read the reliability numbers
+
+There are three reliability numbers in this section. They answer different questions, which is why they don't agree. The numbers quoted here are the children's, from the run of 2026-12-11; the tables below are computed fresh at each render.
+
+**The shared idea.** Reliability is the share of the observed differences between readers on a measure that is real: stable reader-to-reader differences rather than noise. Formally, it's true variance over observed variance. Equivalently, it's how well two independent measurements of the same readers would correlate. It depends on two things:
+
+- **precision:** how many words there are, and how noisy each RT is;
+- **spread:** how different readers really are. A perfectly precise measure is still unreliable if all readers are truly alike.
+
+So a low number can mean "noisy" or "readers don't differ much", and the number alone can't say which.
+
+**1. Model-free split halves (the session-length tables).** For each reader, compute a plain least-squares slope (RT on surprisal, say) from one half of their words and again from the other half. Correlate the two across readers, and project to other lengths with Spearman-Brown.
+
+- *Question:* if I compute a plain per-reader slope from N words, how well does it agree with the slope from another N words? This is the practical design question.
+- *Reading it:* it rises with N. Contextual surprisal is about 0.39 at 200 words and reaches 0.7 at about 720 words (about 19 minutes of reading). Unigram surprisal needs about 2,500 words.
+- *The two splits:* interleaved words (same story, same part of the session) are close to pure measurement noise. Story 1 vs. story 2 means different texts, and earlier vs. later in the session. For mean RT, reliability drops from 0.97 to 0.81. The gap is the part of the reader-to-reader difference that belongs to the story or the moment (practice, fatigue, interest), not to a stable trait.
+
+**2. Per-reader estimate reliability from the model.** The hierarchical model gives each reader a shrunken estimate of their slope, with uncertainty. The reliability is 1 − (average posterior variance of a reader's deviation) / (true between-reader variance).
+
+- *Question:* how good are these per-reader estimates, from this dataset with all its words, at telling readers apart?
+- *Reading it:* it's higher than the split-half number (0.76 for contextual surprisal), because it uses all the words, not half, and because the model handles noise better than separate per-reader regressions.
+- *Why it matters:* it's the number to use if the per-reader estimates are correlated with something else, such as vocabulary. Any such correlation is shrunk by about √0.76 ≈ 0.87. Slopes with reliability 0.15–0.32 (the previous-word slopes) shouldn't be used as individual-difference measures from this data.
+- *It's specific to this design:* with shorter sessions it would be lower.
+
+**3. Goal B story-to-story correlation.** The model estimates each reader's *true* slope separately in each story, and the correlation between them. The noise is already accounted for inside the model.
+
+- *Question:* is a reader's surprisal sensitivity a stable trait, or does it change from text to text or from one part of the session to another? This is a stability question, not a measurement-quality question.
+- *Reading it:* 1.0 would mean the trait is identical across stories. Contextual surprisal is 0.71: mostly stable, but some of it is specific to the story or session.
+- *What more words do:* they don't push it toward 1; they only narrow its uncertainty. That's the difference from 1 and 2.
+
+**How they fit together.** Roughly:
+
+$$\text{observed correlation of two measurements} \approx \text{true stability} \times \sqrt{\text{precision}_1 \times \text{precision}_2}$$
+
+So the story-split model-free number for mean RT (0.81) is lower than the interleaved split (0.97) because stability across stories is below 1. Goal B's intercept (0.76) puts a number on that story-to-story stability.
+
+**Which to use when.**
+
+| question | number |
+|---|---|
+| How long must sessions be to get a usable per-reader measure? | 1, split halves + Spearman-Brown (ideally the story split, since real retests differ in text and occasion) |
+| Can this study's per-reader estimates be used as predictors? | 2, per-reader estimate reliability |
+| Is this a stable trait of the reader? | 3, the goal B story-to-story correlation |
+| Children vs. adults | Compare carefully: a difference can come from spread, not noise. Children's unigram split-half is 0.16 vs. adults' 0.37, but the model-based numbers (0.57 vs. 0.72) and goal B (0.46 vs. 0.45) are much closer, so part of the gap is in how the measure is estimated. |
+
+## The three analyses
+
+How well does one session tell readers apart, on each measure, and how long would a session need to be to do better? There are three angles on this, and they answer different questions:
+
+1. **Model-free split halves (within the session).** Take n random words from a reader, compute their mean RT and their own least-squares slopes, do the same for n other words, and correlate the two across readers. That correlation is the reliability of the measure when it comes from n words. Words are interleaved across the session, so a reader's state on that day (attention, how they approached the task) counts as signal here. This is an upper bound for what a separate session would give.
+2. **Model-free story split.** The same measures from one story vs. the other (about half the session each), with the average effect of story order removed. What's left between the stories includes story content and readers changing differently from the first to the second story.
+3. **Model-based.** (a) How well the full-Pythia-1b model pins down each reader's own effect, given the whole session (per-reader estimate reliability). (b) Goal B with Pythia-1b predictors: the correlation of each reader's *true* effect across the two stories. (b) is corrected for noise, so it is not the reliability of an estimate. It says whether the effect is a stable trait across the two stories at all, and so is the ceiling that longer sessions approach.
+
+Projections to other session lengths use the Spearman-Brown formula, $\rho_k = k\rho / (1 + (k-1)\rho)$ for $k$ times as many words. It assumes the extra words are like the ones already read (same kind of text, no extra fatigue), so projections far beyond the actual session are optimistic.
+
+The measures use the full-Pythia-1b predictors: contextual surprisal (residualized on unigram surprisal), unigram surprisal, and length, z-scored with the children's means and SDs for both groups, as in the models. Slopes are in ms per SD. As in the models, each reader's regression also has word position in the story, whether the story was read second, and their interaction, so the slopes are net of slowing down or speeding up over the session. Mean RT is the plain mean. Words are those of the model data (`analysis/models/data_for_models/[adult_]lm_model_data_pythia_1b.csv`: kept readers, correct words, RT in range).
+
+```{r reliability-data}
+RELIABILITY_PREDICTORS <- c(context_surprisal = "context_surprisal_resid", unigram_surprisal = "unigram_surprisal",
+                            length = "length")
+MEASURE_LABELS <- c(mean_rt = "mean RT", context_surprisal = "contextual surprisal slope",
+                    unigram_surprisal = "unigram surprisal slope", length = "length slope")
+WORDS_PER_HALF <- c(25, 50, 100, 150, 200, 250)
+N_RELIABILITY_SPLITS <- 100
+MIN_READERS_FOR_CORRELATION <- 30
+# Spearman-Brown projections start from this many words: the most that every
+# kept reader in both groups has twice over (the children's minimum is checked below).
+PROJECTION_BASE_WORDS <- 200
+TARGET_RELIABILITIES <- c(0.7, 0.8)
+
+read_reader_lm_data <- function(group) {
+  prefix <- if (group == "children") "" else "adult_"
+  reader_column <- if (group == "children") "child" else "participant"
+  read_csv(here("analysis", "models", "data_for_models", str_c(prefix, "lm_model_data_pythia_1b.csv")), show_col_types = FALSE) |>
+    rename(reader = all_of(reader_column)) |>
+    # maze.csv identifies children by session; adults have one run each.
+    mutate(session = if (group == "children") session else reader) |>
+    # story_order_c as in fit_prereg_models.R: passage is the story's place in the session.
+    mutate(story_order_c = if_else(passage == 2, 0.5, -0.5)) |>
+    select(reader, session, story, story_order_c, word_in_story, rt, all_of(unname(RELIABILITY_PREDICTORS))) |>
+    mutate(group = group)
+}
+reliability_words <- bind_rows(read_reader_lm_data("children"), read_reader_lm_data("adults"))
+stopifnot(!anyNA(reliability_words))
+children_reference <- filter(reliability_words, group == "children")
+stopifnot(all(count(reliability_words, group, reader, story, story_order_c)$n > 0),
+          all(count(distinct(reliability_words, group, reader, story_order_c), group, reader)$n == 2))
+for (column in c(RELIABILITY_PREDICTORS, "word_in_story")) {
+  reliability_words[[column]] <- (reliability_words[[column]] - mean(children_reference[[column]])) /
+    sd(children_reference[[column]])
+}
+words_per_reader <- count(reliability_words, group, reader, session, name = "words")
+stopifnot(min(words_per_reader$words) >= 2 * PROJECTION_BASE_WORDS)
+
+# One reader's rows as a design matrix and RT vector, for fast repeated fits.
+# The columns after the predictors are the session terms of the models.
+SESSION_COLUMNS <- c("word_in_story", "story_order_c", "word_in_story:story_order_c")
+reader_matrices <- reliability_words |>
+  split(~ group + reader, drop = TRUE) |>
+  map(\(d) list(group = d$group[1], reader = d$reader[1], story = d$story,
+                story_order_c = d$story_order_c,
+                x = cbind(intercept = 1, as.matrix(d[RELIABILITY_PREDICTORS]),
+                          word_in_story = d$word_in_story, story_order_c = d$story_order_c,
+                          `word_in_story:story_order_c` = d$word_in_story * d$story_order_c),
+                y = d$rt))
+
+# Mean RT and the three slopes from the rows `rows` of one reader. Within one
+# story, story order is constant, so `columns` then leaves out the order terms.
+reader_measures <- function(m, rows, columns = colnames(m$x)) {
+  coefficients <- .lm.fit(m$x[rows, columns, drop = FALSE], m$y[rows])$coefficients
+  names(coefficients) <- columns
+  c(mean_rt = mean(m$y[rows]), set_names(coefficients[unname(RELIABILITY_PREDICTORS)], names(RELIABILITY_PREDICTORS)))
+}
+
+# Correlation across readers between two disjoint random sets of n words per
+# reader: the reliability of each measure when it comes from n words. Readers
+# with fewer than 2n words are left out.
+split_half_at <- function(matrices, n) {
+  eligible <- keep(matrices, \(m) length(m$y) >= 2 * n)
+  if (length(eligible) < MIN_READERS_FOR_CORRELATION) return(NULL)
+  halves <- map(eligible, \(m) {
+    rows <- sample(length(m$y), 2 * n)
+    rbind(reader_measures(m, rows[1:n]), reader_measures(m, rows[(n + 1):(2 * n)]))
+  })
+  first <- do.call(rbind, map(halves, \(h) h[1, ]))
+  second <- do.call(rbind, map(halves, \(h) h[2, ]))
+  tibble(measure = colnames(first), r = map_dbl(colnames(first), \(col) cor(first[, col], second[, col])),
+         readers = length(eligible))
+}
+
+split_half_draws <- map_dfr(set_names(names(GROUP_COLORS)), \(g) {
+  matrices <- keep(reader_matrices, \(m) m$group == g)
+  map_dfr(WORDS_PER_HALF, \(n) map_dfr(seq_len(N_RELIABILITY_SPLITS), \(i) split_half_at(matrices, n)) |>
+            mutate(words = n))
+}, .id = "group")
+split_half_summary <- split_half_draws |>
+  summarise(lower = quantile(r, 0.025), upper = quantile(r, 0.975), r = mean(r),
+            readers = first(readers), .by = c(group, measure, words)) |>
+  mutate(group = factor(group, levels = names(GROUP_COLORS)),
+         measure = factor(MEASURE_LABELS[measure], levels = MEASURE_LABELS))
+
+spearman_brown <- function(r, k) k * r / (1 + (k - 1) * r)
+# Words needed for reliability `target`, from reliability r at n words.
+words_for_reliability <- function(r, n, target) n * target * (1 - r) / (r * (1 - target))
+
+# Reading time per analysed word, to turn words into minutes: each reader's
+# passage time (time to the correct selection, summed over every passage word,
+# including the ones not analysed) divided by that reader's analysed words.
+passage_minutes <- bind_rows(
+  read_csv(here("data", "expt1", "maze.csv"), show_col_types = FALSE) |>
+    filter(!is_practice) |> summarise(minutes = sum(cumrt) / 60000, .by = session) |>
+    mutate(group = "children"),
+  read_csv(here("data", "expt1_adult", "maze.csv"), show_col_types = FALSE) |>
+    filter(!is_practice) |> summarise(minutes = sum(cumrt) / 60000, .by = participant) |>
+    rename(session = participant) |> mutate(group = "adults")
+)
+reader_words_and_minutes <- words_per_reader |>
+  left_join(passage_minutes, by = c("group", "session"))
+stopifnot(!anyNA(reader_words_and_minutes$minutes), !anyDuplicated(reader_words_and_minutes$reader))
+reading_pace <- reader_words_and_minutes |>
+  summarise(readers = n(), median_words = median(words), median_minutes = median(minutes),
+            minutes_per_word = median(minutes / words), .by = group)
+```
+
+## Model-free: reliability against the number of words
+
+Each point is the mean over `r N_RELIABILITY_SPLITS` random splits, with the 2.5th and 97.5th percentiles across splits; the 250-word points use only readers with at least 500 words (children `r filter(split_half_summary, group == "children", words == 250)$readers[1]` of `r n_distinct(reader_words_and_minutes$reader[reader_words_and_minutes$group == "children"])`, adults `r filter(split_half_summary, group == "adults", words == 250)$readers[1]` of `r n_distinct(reader_words_and_minutes$reader[reader_words_and_minutes$group == "adults"])`). The dashed lines are Spearman-Brown projections from the `r PROJECTION_BASE_WORDS`-word point; where they pass the observed 250-word point is a check on the formula. The grey line marks the median number of analysed words a reader actually has (`r round(median(reader_words_and_minutes$words))`, both stories).
+
+```{r reliability-curve, fig.height = 6, fig.width = 9}
+projection_words <- seq(PROJECTION_BASE_WORDS, 2000, by = 25)
+projections <- split_half_summary |>
+  filter(words == PROJECTION_BASE_WORDS) |>
+  select(group, measure, base_r = r) |>
+  cross_join(tibble(projected_words = projection_words)) |>
+  mutate(r = spearman_brown(base_r, projected_words / PROJECTION_BASE_WORDS))
+ggplot(split_half_summary, aes(x = words, y = r, color = group, shape = group)) +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_vline(xintercept = median(reader_words_and_minutes$words), color = "grey70") +
+  geom_line(data = projections, aes(x = projected_words), linetype = "dashed") +
+  geom_pointrange(aes(ymin = lower, ymax = upper), size = 0.3) +
+  # every panel is a correlation, so they share the y scale
+  facet_wrap(~ measure) +
+  scale_color_manual(values = GROUP_COLORS) +
+  scale_y_continuous(limits = c(-0.2, 1)) +
+  labs(x = "words per reader the measure comes from", y = "reliability (correlation between word sets)",
+       color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+```
+
+Words, and minutes of passage reading, that the Spearman-Brown projection says each measure would need, starting from its reliability at `r PROJECTION_BASE_WORDS` words. Minutes use each group's median reading time per analysed word (children `r sprintf("%.1f", 60 * reading_pace$minutes_per_word[reading_pace$group == "children"])` s, adults `r sprintf("%.1f", 60 * reading_pace$minutes_per_word[reading_pace$group == "adults"])` s; this includes time on words not analysed, such as errors and sentence-initial words). For scale, the current session's passages take a median of `r sprintf("%.1f", reading_pace$median_minutes[reading_pace$group == "children"])` minutes for children and `r sprintf("%.1f", reading_pace$median_minutes[reading_pace$group == "adults"])` for adults, for a median of `r reading_pace$median_words[reading_pace$group == "children"]` and `r reading_pace$median_words[reading_pace$group == "adults"]` analysed words.
+
+```{r reliability-words-needed}
+split_half_summary |>
+  filter(words == PROJECTION_BASE_WORDS) |>
+  left_join(mutate(reading_pace, group = factor(group, levels = names(GROUP_COLORS))), by = "group") |>
+  mutate(at_session = spearman_brown(r, median_words / PROJECTION_BASE_WORDS)) |>
+  cross_join(tibble(target = TARGET_RELIABILITIES)) |>
+  mutate(words_needed = words_for_reliability(r, PROJECTION_BASE_WORDS, target),
+         needed = if_else(r >= target, str_c("< ", PROJECTION_BASE_WORDS, " words"),
+                          sprintf("%s words (%.0f min)", format(round(words_needed, -1), big.mark = ","),
+                                  words_needed * minutes_per_word))) |>
+  select(measure, group, r, at_session, target, needed) |>
+  pivot_wider(names_from = target, values_from = needed, names_prefix = "for ") |>
+  arrange(measure, group) |>
+  knitr::kable(digits = 2, col.names = c("measure", "group", str_c("r at ", PROJECTION_BASE_WORDS, " words"),
+                                         "projected r, whole session", "words for r = 0.7", "words for r = 0.8"))
+```
+
+## Model-free: one story against the other
+
+Each measure from each story separately (about half of each reader's words; the regressions have word position but not story order, which is constant within a story), correlated across readers, with the Spearman-Brown projection to a whole session (both stories). Before correlating, each measure is centered within its story × story-order cell, which removes the average effect of reading a story first or second (as the population story × order terms do in goal B). Readers who change differently from first to second story still lower the correlation. The random-word split at about the same number of words is shown for comparison: the gap between them is how much changes between the two stories (story content, and practice or fatigue, since order was random).
+
+```{r reliability-story-split}
+story_split <- map_dfr(reader_matrices, \(m) {
+  stories <- sort(unique(m$story))
+  stopifnot(identical(stories, c("dinosaurs", "whales")))
+  within_story_columns <- setdiff(colnames(m$x), c("story_order_c", "word_in_story:story_order_c"))
+  map_dfr(stories, \(s) {
+    rows <- which(m$story == s)
+    as_tibble_row(reader_measures(m, rows, within_story_columns)) |>
+      mutate(story = s, story_order_c = unique(m$story_order_c[rows]))
+  }) |>
+    mutate(group = m$group, reader = m$reader)
+}) |>
+  pivot_longer(all_of(names(MEASURE_LABELS)), names_to = "measure") |>
+  mutate(value = value - mean(value), .by = c(group, measure, story, story_order_c)) |>
+  select(-story_order_c) |>
+  pivot_wider(names_from = story, values_from = value) |>
+  summarise(r = cor(dinosaurs, whales), readers = n(), .by = c(group, measure)) |>
+  mutate(group = factor(group, levels = names(GROUP_COLORS)),
+         measure = factor(MEASURE_LABELS[measure], levels = MEASURE_LABELS),
+         whole_session = spearman_brown(r, 2))
+story_split |>
+  left_join(split_half_summary |> filter(words == 250) |> select(group, measure, random_250 = r),
+            by = c("group", "measure")) |>
+  select(measure, group, readers, r, whole_session, random_250) |>
+  arrange(measure, group) |>
+  knitr::kable(digits = 2, col.names = c("measure", "group", "readers", "r between stories",
+                                         "projected r, both stories", "random split, 250 words"))
+```
+
+## Model-based: how well the model pins down each reader
+
+From the full-Pythia-1b fits (`analysis/models/model_results/[adults/]child_effects/x_lm_full_pythia_1b_linear_lognormal.rds`, by `extract_child_effects.R`). The reliability of the per-reader estimates is $1 - \bar v_{\text{dev}} / \tau^2$: $\tau$ is the model's between-reader SD and $\bar v_{\text{dev}}$ the average posterior variance of a reader's *deviation* from the group, computed per draw as the reader's coefficient minus the mean coefficient over readers in that draw. Centering per draw removes the population mean's uncertainty, which every reader shares and which doesn't help tell readers apart. This replaces the "per-child estimate reliability" in the per-reader slope reports, which used the coefficient's posterior variance in a $\tau^2/(\tau^2 + \bar v)$ formula and so mixed an upward and a downward bias (see the kid-maze notes, "Pythia sizes, unigram, reliability", §4).
+
+These are reliabilities of the whole session's estimate, with the model's shrinkage. The last columns project them with Spearman-Brown to half and to twice the session.
+
+```{r reliability-model-estimates}
+READER_EFFECT_LABELS <- c(Intercept = "intercept (median RT)", context_surprisal_resid_z = "contextual surprisal",
+                          unigram_surprisal_z = "unigram surprisal", length_z = "length",
+                          `unigram_surprisal_z:length_z` = "unigram surprisal × length",
+                          prev_context_surprisal_resid_z = "previous word: contextual surprisal",
+                          prev_unigram_surprisal_z = "previous word: unigram surprisal",
+                          prev_length_z = "previous word: length",
+                          `prev_unigram_surprisal_z:prev_length_z` = "previous word: unigram surprisal × length",
+                          word_in_story_z = "word position in story")
+reader_effect_files <- c(children = here("analysis", "models", "model_results", "child_effects", "x_lm_full_pythia_1b_linear_lognormal.rds"),
+                         adults = here("analysis", "models", "model_results", "adults", "child_effects", "x_lm_full_pythia_1b_linear_lognormal.rds"))
+reader_effects <- map(reader_effect_files, \(f) {
+  if (!file.exists(f)) stop("Missing ", f, ": run analysis/models/extract_child_effects.R x_lm_full_pythia_1b_linear_lognormal [adults] on Engaging")
+  effects <- readRDS(f)
+  stopifnot(effects$provenance$fit_md5 == unname(tools::md5sum(str_replace(f, "child_effects", "exploratory"))))
+  effects
+})
+estimate_reliability <- map_dfr(reader_effects, \(effects) {
+  deviation_variance <- effects$child_draws |>
+    filter(term %in% names(READER_EFFECT_LABELS)) |>
+    mutate(deviation = coefficient - mean(coefficient), .by = c(draw, term)) |>
+    summarise(variance = var(deviation), .by = c(child, term)) |>
+    summarise(mean_deviation_variance = mean(variance), .by = term)
+  between_variance <- effects$child_sd_draws |>
+    as_tibble() |>
+    select(starts_with("sd_child__eta_")) |>
+    pivot_longer(everything(), names_to = "term", values_to = "sd") |>
+    mutate(term = str_remove(term, "^sd_child__eta_")) |>
+    summarise(between_sd = mean(sd), between_variance = mean(sd^2), .by = term)
+  stopifnot(setequal(deviation_variance$term, names(READER_EFFECT_LABELS)),
+            setequal(between_variance$term, names(READER_EFFECT_LABELS)))
+  inner_join(deviation_variance, between_variance, by = "term") |>
+    mutate(reliability = 1 - mean_deviation_variance / between_variance)
+}, .id = "group") |>
+  mutate(group = factor(group, levels = names(GROUP_COLORS)),
+         effect = factor(READER_EFFECT_LABELS[term], levels = READER_EFFECT_LABELS),
+         half_session = spearman_brown(reliability, 0.5), double_session = spearman_brown(reliability, 2))
+estimate_reliability |>
+  select(effect, group, between_sd, reliability, half_session, double_session) |>
+  arrange(effect, group) |>
+  knitr::kable(digits = c(0, 0, 1, 2, 2, 2),
+               col.names = c("reader effect", "group", "between-reader SD (ms per SD)", "reliability, whole session",
+                             "projected, half session", "projected, twice the session"))
+```
+
+## Model-based: are reader effects stable across the two stories?
+
+Goal B with the full-Pythia-1b predictors (`x_b_task_slopes_order_full_pythia_1b_linear_lognormal`, fit to each group; agreed 2026-12-08): the intercept and the three current-word slopes are story-specific by reader, and the model estimates the correlation of each reader's true effect between the stories, with story order on every population term. These correlations are corrected for estimation noise, so they are what the story-split correlations above would approach with unlimited words per story. A value well below 1 means the effect itself shifts between stories (or between first and second story), and no amount of extra reading of a single story fixes that. Read from `analysis/models/model_results/new_fit_results.rds` (`analysis/models/extract_new_fit_results.R`, on Engaging). The groups differ in size, and the LKJ(2) prior pulls the adults' correlations toward 0 more than the children's.
+
+`r if (!params$include_new_fit_results) "**Not in this render.**"`
+
+```{r new-fit-results, eval = params$include_new_fit_results}
+NEW_FIT_RESULTS_FILE <- here("analysis", "models", "model_results", "new_fit_results.rds")
+if (!file.exists(NEW_FIT_RESULTS_FILE)) {
+  stop("Missing ", NEW_FIT_RESULTS_FILE, ": run analysis/cluster/extract_new_fit_results.slurm on Engaging and copy it back")
+}
+new_fit_results <- readRDS(NEW_FIT_RESULTS_FILE)
+GOAL_B_PYTHIA_NAME <- "x_b_task_slopes_order_full_pythia_1b_linear_lognormal"
+NGRAM_NAMES <- str_c("x_lm_full_pile_", 1:5, "gram_linear_lognormal")
+# Stop if any fit changed since the results were extracted.
+for (group in names(GROUP_COLORS)) {
+  fit_dir <- file.path(GROUP_MODELS_DIR[[group]], "exploratory")
+  recorded <- c(set_names(new_fit_results[[group]]$goal_b_pythia$fit_md5, GOAL_B_PYTHIA_NAME),
+                map_chr(new_fit_results[[group]]$ngram$fits, "fit_md5"))
+  current <- map_chr(names(recorded), \(name) unname(tools::md5sum(file.path(fit_dir, str_c(name, ".rds")))))
+  if (any(recorded != current)) {
+    stop("new_fit_results.rds is stale for ", group, ": ", str_flatten_comma(names(recorded)[recorded != current]))
+  }
+}
+new_fit_diagnostics <- map_dfr(new_fit_results, \(r) bind_rows(
+  r$goal_b_pythia$diagnostics |> mutate(model = "goal B, Pythia-1b"),
+  map_dfr(r$ngram$fits, "diagnostics", .id = "model") |>
+    mutate(model = str_c("n-gram, n = ", str_match(model, "pile_(\\d)gram")[, 2]))
+), .id = "group")
+new_fit_diagnostics |>
+  select(group, model, max_rhat, max_rhat_variable, min_ess_bulk, min_ess_tail, n_divergent) |>
+  knitr::kable(digits = 3, caption = "Convergence of the fits read in this section and the n-gram one",
+               col.names = c("group", "model", "max R-hat", "parameter", "min bulk ESS", "min tail ESS", "divergent transitions"))
+```
+
+```{r goal-b-pythia, fig.height = 3, fig.width = 7, eval = params$include_new_fit_results}
+STORY_EFFECT_LABELS <- c(intercept = "intercept (median RT)", context_surprisal = "contextual surprisal",
+                         unigram_surprisal = "unigram surprisal", length = "length")
+story_correlations <- map_dfr(new_fit_results, \(r) {
+  r$goal_b_pythia$story_cor_draws |>
+    summarise_draws(estimate = mean, \(x) quantile2(x, probs = c(0.025, 0.975))) |>
+    mutate(effect = names(STORY_EFFECT_LABELS)[match(variable, str_c(
+      "cor_child__eta_storydinosaurs", c("", ":context_surprisal_resid_z", ":unigram_surprisal_z", ":length_z"),
+      "__eta_storywhales", c("", ":context_surprisal_resid_z", ":unigram_surprisal_z", ":length_z")))])
+}, .id = "group") |>
+  mutate(group = factor(group, levels = names(GROUP_COLORS)),
+         effect = factor(STORY_EFFECT_LABELS[effect], levels = STORY_EFFECT_LABELS))
+stopifnot(!anyNA(story_correlations$effect), nrow(story_correlations) == 2 * length(STORY_EFFECT_LABELS))
+story_correlations |>
+  ggplot(aes(x = estimate, xmin = q2.5, xmax = q97.5, y = fct_rev(effect), color = group, shape = group)) +
+  geom_vline(xintercept = 0, color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.5), size = 0.4) +
+  scale_x_continuous(limits = c(-1, 1)) +
+  scale_color_manual(values = GROUP_COLORS) +
+  labs(x = "correlation of true reader effects between stories (posterior mean, 95% interval)",
+       y = NULL, color = NULL, shape = NULL) +
+  theme(legend.position = "top")
+story_correlations |>
+  mutate(estimate = sprintf("%.2f [%.2f, %.2f]", estimate, q2.5, q97.5)) |>
+  select(effect, group, estimate) |>
+  pivot_wider(names_from = group, values_from = estimate) |>
+  knitr::kable(col.names = c("reader effect", "children", "adults"))
+```
+
+# How reader effects covary
+
+The model's own correlations between readers' effects (full-Pythia-1b, the `cor_child__` parameters), for the intercept and the three current-word slopes: posterior means with 95% intervals. The full set, with per-reader plots, is in `child_slopes_x_lm_full_pythia_1b_linear_lognormal.html` and `adult_slopes_x_lm_full_pythia_1b_linear_lognormal.html`.
+
+```{r reader-effect-correlations}
+COVARIATION_TERMS <- c("Intercept", "context_surprisal_resid_z", "unigram_surprisal_z", "length_z")
+term_pairs <- combn(COVARIATION_TERMS, 2, simplify = FALSE)
+reader_effect_correlations <- map_dfr(reader_effects, \(effects) {
+  cor_draws <- effects$child_cor_draws
+  map_dfr(term_pairs, \(pair) {
+    variable <- intersect(c(str_c("cor_child__eta_", pair[1], "__eta_", pair[2]),
+                            str_c("cor_child__eta_", pair[2], "__eta_", pair[1])), names(cor_draws))
+    stopifnot(length(variable) == 1)
+    x <- cor_draws[[variable]]
+    tibble(pair = str_c(READER_EFFECT_LABELS[pair[1]], " & ", READER_EFFECT_LABELS[pair[2]]),
+           estimate = mean(x), lower = quantile(x, 0.025), upper = quantile(x, 0.975))
+  })
+}, .id = "group")
+reader_effect_correlations |>
+  mutate(estimate = sprintf("%.2f [%.2f, %.2f]", estimate, lower, upper)) |>
+  select(pair, group, estimate) |>
+  pivot_wider(names_from = group, values_from = estimate) |>
+  knitr::kable(col.names = c("reader effects", "children", "adults"))
+```
+
+# N-gram window
+
+Which n-gram window fits RT best, after Michaelov & Levy (2026): the full-predictor formula with Pile n-gram surprisal (n = 2 to 5, residualized on Pile unigram surprisal) as the higher-order surprisal; n = 1 drops the higher-order terms (`fit_prereg_models.R`, agreed 2026-12-08). Ranked by PSIS-LOO within each group. Trial-level LOO may barely register word-level predictors, because the by-word intercepts absorb much of what they explain (see the kid-maze notes, "n-gram window"). The per-word version is `ngram_window.html`.
+
+`r if (!params$include_new_fit_results) "**Not in this render.**"`
+
+```{r ngram-loo, eval = params$include_new_fit_results}
+ngram_loo <- map_dfr(new_fit_results, \(r) {
+  # loo_compare() from the loo version on Engaging returns a data frame with a model column.
+  comparison <- as_tibble(as.data.frame(r$ngram$loo_compare))
+  stopifnot(all(c("model", "elpd_diff", "se_diff", "elpd_loo") %in% names(comparison)))
+  comparison |>
+    select(model, elpd_diff, se_diff, elpd_loo) |>
+    mutate(pareto_k_above_0.7 = r$ngram$pareto_k_above_0.7[model])
+}, .id = "group") |>
+  mutate(n = as.integer(str_match(model, "pile_(\\d)gram")[, 2]))
+stopifnot(!anyNA(ngram_loo$n))
+ngram_loo |>
+  mutate(difference = sprintf("%.1f (%.1f)", elpd_diff, se_diff)) |>
+  select(group, n, difference, elpd_loo, pareto_k_above_0.7) |>
+  arrange(group, n) |>
+  knitr::kable(digits = 1, col.names = c("group", "n", "ELPD difference from best (SE)", "ELPD (LOO)",
+                                         "observations with Pareto k > 0.7"))
+```

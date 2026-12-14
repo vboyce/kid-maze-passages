@@ -8,16 +8,16 @@
 #                                              # models and the 26 exploratory ones (51 jobs)
 #
 # Copying to and from Engaging, from the repo root on the local machine:
-#   rsync -avR analysis/fit_prereg_models.R analysis/cluster/ data_clean/model_data.csv \
+#   rsync -avR analysis/models/fit_prereg_models.R analysis/cluster/ analysis/models/data_for_models/model_data.csv \
 #     kid-maze-passages.Rproj engaging:kid-maze-passages/
-#   rsync -av engaging:kid-maze-passages/analysis/models/full/ analysis/models/full/
-#   rsync -av engaging:kid-maze-passages/analysis/models/goal_d/ analysis/models/goal_d/
+#   rsync -av engaging:kid-maze-passages/analysis/models/model_results/full/ analysis/models/model_results/full/
+#   rsync -av engaging:kid-maze-passages/analysis/models/model_results/goal_d/ analysis/models/model_results/goal_d/
 # The adults also need the children's data files (their predictors are z-scored
 # with the children's means and SDs):
-#   rsync -avR analysis/fit_prereg_models.R analysis/cluster/ data_clean/model_data.csv \
-#     data_clean/adult_model_data.csv data_clean/lm_model_data_*.csv data_clean/adult_lm_model_data_*.csv \
+#   rsync -avR analysis/models/fit_prereg_models.R analysis/cluster/ analysis/models/data_for_models/model_data.csv \
+#     analysis/models/data_for_models/adult_model_data.csv analysis/models/data_for_models/lm_model_data_*.csv analysis/models/data_for_models/adult_lm_model_data_*.csv \
 #     kid-maze-passages.Rproj engaging:kid-maze-passages/
-#   rsync -av engaging:kid-maze-passages/analysis/models/adults/ analysis/models/adults/
+#   rsync -av engaging:kid-maze-passages/analysis/models/model_results/adults/ analysis/models/model_results/adults/
 
 set -eo pipefail
 source analysis/cluster/env.sh
@@ -30,7 +30,7 @@ case "${1:-}" in
   adults) list_command=list-adults; expected_models=51; reader_group_args=(adults); job_prefix="adults_" ;;
   *) echo "Usage: bash analysis/cluster/submit_all.sh [d | adults]" >&2; exit 1 ;;
 esac
-model_names=$(Rscript analysis/fit_prereg_models.R "$list_command")
+model_names=$(Rscript analysis/models/fit_prereg_models.R "$list_command")
 n_models=$(echo "$model_names" | wc -l)
 if [ "$n_models" -ne "$expected_models" ]; then
   echo "ERROR: expected $expected_models model names, got $n_models" >&2

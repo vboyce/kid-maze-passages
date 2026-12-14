@@ -1,11 +1,11 @@
 #!/bin/bash
 # Pull each child's coefficients out of one exploratory fit on Engaging
-# (analysis/extract_child_effects.R). Submit from the repo root on the cluster:
+# (analysis/models/extract_child_effects.R). Submit from the repo root on the cluster:
 #   sbatch analysis/cluster/extract_child_effects.slurm <fit name> [adults]
 # e.g. x_lm_pythia_1b_linear_lognormal or x_full_predictors_linear_lognormal.
 # Copy the result back (small) from the repo root on the local machine:
-#   rsync -av engaging:kid-maze-passages/analysis/models/child_effects/ analysis/models/child_effects/
-#   rsync -av engaging:kid-maze-passages/analysis/models/adults/child_effects/ analysis/models/adults/child_effects/
+#   rsync -av engaging:kid-maze-passages/analysis/models/model_results/child_effects/ analysis/models/model_results/child_effects/
+#   rsync -av engaging:kid-maze-passages/analysis/models/model_results/adults/child_effects/ analysis/models/model_results/adults/child_effects/
 #SBATCH --job-name=kid-maze-child-effects
 #SBATCH --partition=ou_bcs_normal
 #SBATCH --account=mit_general
@@ -20,4 +20,4 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
   exit 1
 fi
 source analysis/cluster/env.sh
-Rscript analysis/extract_child_effects.R "$@"
+Rscript analysis/models/extract_child_effects.R "$@"

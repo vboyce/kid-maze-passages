@@ -1,6 +1,6 @@
 #!/bin/bash
 # Pythia contextual surprisal for the expt-1 stories, every size in
-# analysis/pythia_surprisal.py, on CPU. Needs ~/word-predictors/.venv (the
+# analysis/predictors/pythia_surprisal.py, on CPU. Needs ~/word-predictors/.venv (the
 # word-predictors repo's environment on Engaging). Submit from the repo root
 # on the cluster:
 #   sbatch analysis/cluster/pythia_surprisal.slurm
@@ -20,4 +20,4 @@ if [ ! -x "$PYTHON" ]; then
   echo "ERROR: no word-predictors environment at $PYTHON" >&2
   exit 1
 fi
-"$PYTHON" analysis/pythia_surprisal.py
+"$PYTHON" analysis/predictors/pythia_surprisal.py

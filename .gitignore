@@ -18,25 +18,33 @@ __pycache__/
 .Rproj.user
 .Rhistory
 
-# Participant data (contains child hashed IDs, birthdates, etc. — never commit)
-data/
+# Raw participant exports are never committed (the kids' are also under
+# identifiable/, below). The tidy, de-identified data in data/<expt>/ is tracked.
+data/*/raw/
+# Adult participant key and feedback: not identifiable, but not committed.
+data/expt1_adult/participant_key.csv
+data/expt1_adult/feedback.csv
 
 # Stray local exports, not project source
 Copy of Lookit Peer Reviews*.csv
 Development of Reading*Children Helping Science*
 Screenshot from *.png
 
-# Build zips (the kid build goes to chs_output/ via build_chs.sh; the adult
-# build is unzipped into deploy_experiment/, which GitHub Pages publishes)
+# Build zips (the kid build goes to experiment/expt1/chs_bundle/ via
+# stimuli/build/build_chs.sh; the adult build is unzipped into
+# experiment/expt1_adult/deploy/, which GitHub Pages publishes)
 experiment_0.1.0.zip
 
 # Rmarkdown build output
-analysis/*_cache/
-analysis/*_files/
+analysis/reports/*_cache/
 analysis/reports/*_files/
 
-# brms fits (large; rebuilt by analysis/fit_prereg_models.R)
-analysis/models/
+# brms fits and their summaries (large; rebuilt by analysis/models/fit_prereg_models.R)
+analysis/models/model_results/
+# Raw Pythia unigram runs and the infini-gram query cache (combined/derived
+# files next to them in analysis/predictors/output/ are tracked)
+analysis/predictors/output/pythia_unigram/
+analysis/predictors/output/infini_gram/
 
 # SLURM job logs from Engaging
 analysis/cluster/logs/
@@ -46,12 +54,16 @@ notes/*
 !notes/TODO.md
 !notes/CLAUDE.md
 
-# Presentations: only the figure-generating scripts are tracked
-presentations/*
-!presentations/scripts/
+# Write-ups: only the figure-generating scripts and folder notes are tracked
+write-ups/*/*
+!write-ups/*/*.R
+!write-ups/*/CLAUDE.md
 
 # Identifiable participant data: never commit
 **/identifiable/
 
 # Compiled Stan model (cmdstanr writes the binary next to the .stan file)
-analysis/guessing_hmm_pooled
+analysis/deprecated/guessing_hmm_pooled
+
+# Output of a deprecated plot script
+analysis/deprecated/*.png

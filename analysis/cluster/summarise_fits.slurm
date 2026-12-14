@@ -1,11 +1,11 @@
 #!/bin/bash
-# Summarise saved fits on Engaging with analysis/summarise_prereg_fits.R, for
+# Summarise saved fits on Engaging with analysis/models/summarise_prereg_fits.R, for
 # fits too big to summarise locally (the predictor-source models, x). Submit
 # from the repo root on the cluster:
 #   sbatch analysis/cluster/summarise_fits.slurm x
 # To wait for fit jobs first: sbatch --dependency=afterok:<job>:<job> ...
 # Copy the summaries back (small) from the repo root on the local machine:
-#   rsync -av engaging:kid-maze-passages/analysis/models/exploratory_summaries/ analysis/models/exploratory_summaries/
+#   rsync -av engaging:kid-maze-passages/analysis/models/model_results/exploratory_summaries/ analysis/models/model_results/exploratory_summaries/
 #SBATCH --job-name=kid-maze-summarise
 #SBATCH --partition=ou_bcs_normal
 #SBATCH --account=mit_general
@@ -20,4 +20,4 @@ if [ "$#" -gt 1 ]; then
   exit 1
 fi
 source analysis/cluster/env.sh
-Rscript analysis/summarise_prereg_fits.R "$@"
+Rscript analysis/models/summarise_prereg_fits.R "$@"

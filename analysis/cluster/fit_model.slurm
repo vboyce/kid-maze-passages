@@ -4,7 +4,7 @@
 #   sbatch analysis/cluster/fit_model.slurm <name> [adults]
 #   sbatch analysis/cluster/fit_model.slurm b_two_task
 #   sbatch analysis/cluster/fit_model.slurm b_two_task adults   # fit to the adult control
-# Names: Rscript analysis/fit_prereg_models.R list. To submit all of them, use
+# Names: Rscript analysis/models/fit_prereg_models.R list. To submit all of them, use
 # analysis/cluster/submit_all.sh.
 #SBATCH --job-name=kid-maze-fit
 #SBATCH --partition=ou_bcs_normal
@@ -24,4 +24,4 @@ fi
 source analysis/cluster/env.sh
 echo "Fitting: $*"
 # fit_prereg_models.R checks the optional second argument
-Rscript analysis/fit_prereg_models.R model "$@"
+Rscript analysis/models/fit_prereg_models.R model "$@"

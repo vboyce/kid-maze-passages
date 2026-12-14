@@ -25,7 +25,7 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
   - `stimuli/generated/distractors.csv` item 4 says "about 3 feet".
   - `stimuli/generated/practice_distractor_input.csv` and `stimuli/generated/practice_distractors.csv` aren't written by any script, and their distractors don't match what's live in `experiment/expt1/src/practice_distractors.js`.
 - [ ] **The generated-file headers disagree** on which script to re-run (`passages.js:2` vs `practice_distractors.js:1-2` vs `stimuli.js:1`).
-  - 2026-11-02 reorg: `build_stimuli.py` now writes "Re-run stimuli-build/build_stimuli.py" in both headers, and `stimuli.js:1` says the same. The generated `passages.js` / `practice_distractors.js` keep their old headers until they're rebuilt.
+  - 2026-11-02 reorg: `build_stimuli.py` now writes "Re-run stimuli/build/build_stimuli.py" in both headers, and `stimuli.js:1` says the same. The generated `passages.js` / `practice_distractors.js` keep their old headers until they're rebuilt.
 - [ ] **Practice text is duplicated by hand.** `experiment/expt1/src/stimuli.js:12-60` copies the practice sentences from `stimuli/source/practice.txt`, and the level-1 word tips (`stimuli.js:30-31`) name the current distractors ("vary", "help"). They go stale if the distractors are regenerated.
 - [ ] **Absolute paths:** `generate_distractors.py:25` and `stimuli/source/params.txt:10-11` (to maze-distractor-generator), and `analyze_passage.py:6`.
   - 2026-11-02 reorg: fixed in `generate_distractors.py` and `analyze_passage.py` (both now find `../maze-distractor-generator` relative to the repo, and exit if it's missing). `stimuli/source/params.txt` still has absolute paths.
@@ -43,7 +43,7 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
 
 ## Experiment code
 
-- [ ] `console.log(trial_data)` on every maze trial (`experiment/expt1/src/maze.js:311`). It is in the CHS bundle (`chs_output/experiment.js`).
+- [ ] `console.log(trial_data)` on every maze trial (`experiment/expt1/src/maze.js:311`). It is in the CHS bundle (`experiment/expt1/chs_bundle/experiment.js`).
 - [ ] Stale TODO/placeholder comments on text that's final:
   - `experiment/expt1/src/instructions.js:1`
   - `experiment/expt1/src/stimuli.js:10,19,43,57`
@@ -76,7 +76,7 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
 
 ## Repo and infrastructure
 
-- [ ] **`deploy_experiment/` is stale but still tracked (33 files).** `.gitignore` calls it stale build output, but `.github/workflows/static.yml:40` still publishes it to GitHub Pages on every push, so the Pages demo is out of date. It predates the progress bar.
+- [ ] **`experiment/expt1_adult/deploy/` is stale but still tracked (33 files).** `.gitignore` calls it stale build output, but `.github/workflows/static.yml:40` still publishes it to GitHub Pages on every push, so the Pages demo is out of date. It predates the progress bar.
 - [ ] No CI runs the tests (`script/test` runs vitest and testthat locally).
 - [ ] `build_chs.sh` step 1 is labelled "compile CSS", but it also rebuilds the unused webpack bundle and a 20 MB zip.
 - [ ] `analysis/basic_analysis.Rmd` is still the Quarto template ("Untitled"), with a broken `read_csv()` call.
@@ -91,4 +91,4 @@ Expt-1 data collection is over. The repo as it ran is the commit tagged `expt1-a
 
 - [ ] **Consider an adult control on the expt-1 materials, run on Prolific.** Same two passages and distractors, to give an adult baseline for the kids' accuracy, RTs, and predictor effects (and for reliability). (Noted 2026-10-19.)
 - [ ] **Could the oldest kids (12 y.o.) do NS-Maze stories?** The Natural Stories texts are adult-normed and much longer than the expt-1 passages. If 12-year-olds could read them, they could be compared with the NS-Maze adults on identical materials. (Noted 2026-10-19.)
-- [ ] **Compare 12-year-olds with adults as closely as possible**, in `analysis/adult_child_comparison.Rmd`: e.g. split the kids by age and see whether the oldest are closer to the NS-Maze adults on accuracy, RT, and predictor effects. 29 twelve-year-olds are in the analysis sample (36 sessions before exclusions). (Noted 2026-10-19.)
+- [ ] **Compare 12-year-olds with adults as closely as possible**, in `analysis/reports/adult_child_comparison.Rmd`: e.g. split the kids by age and see whether the oldest are closer to the NS-Maze adults on accuracy, RT, and predictor effects. 29 twelve-year-olds are in the analysis sample (36 sessions before exclusions). (Noted 2026-10-19.)

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Pile n-gram counts from the infini-gram API (analysis/pile_ngram_surprisal.py).
+# Pile n-gram counts from the infini-gram API (analysis/predictors/pile_ngram_surprisal.py).
 # Network-bound: one paced query at a time. Resumes from the query cache in
-# analysis/models/infini_gram/ after an error; rerun the job to continue.
+# analysis/predictors/output/infini_gram/ after an error; rerun the job to continue.
 # Submit from the repo root on the cluster:
 #   sbatch analysis/cluster/pile_ngram_surprisal.slurm
 #SBATCH --job-name=kid-maze-pile-ngrams
@@ -18,4 +18,4 @@ if [ ! -x "$PYTHON" ]; then
   echo "ERROR: no word-predictors environment at $PYTHON" >&2
   exit 1
 fi
-"$PYTHON" analysis/pile_ngram_surprisal.py
+"$PYTHON" analysis/predictors/pile_ngram_surprisal.py

@@ -1,6 +1,6 @@
 # Plan: running the pre-registered analyses (study 1)
 
-Pre-registration: `analysis/preregistration/preregistration.md` (OSF pzhy8, registered 2026-08-11). This plan maps each pre-registered analysis onto what `analysis/study1_analysis.Rmd` already does. It lists what's missing and the decisions needed before the missing parts can be written. Decisions are numbered **D1, D2, …** and collected at the end.
+Pre-registration: `analysis/preregistration/preregistration.md` (OSF pzhy8, registered 2026-08-11). This plan maps each pre-registered analysis onto what `analysis/reports/study1_analysis.Rmd` already does. It lists what's missing and the decisions needed before the missing parts can be written. Decisions are numbered **D1, D2, …** and collected at the end.
 
 ## Exclusions
 
@@ -20,7 +20,7 @@ The unit is "participants" in the pre-registration and sessions in the report. A
 
 Pre-registered: how long the study takes, what fraction of children complete it, maze accuracy, and feedback.
 
-All four are already in the report: "Ages and how long it took", "How far children got", "Accuracy", and `analysis/feedback_summary.Rmd`. The gaps are small:
+All four are already in the report: "Ages and how long it took", "How far children got", "Accuracy", and `analysis/reports/feedback_summary.Rmd`. The gaps are small:
 
 - Completion is reported per session. The pre-registration asks about the fraction of *children*, so add a per-child version that counts a child as completing if any of their sessions did.
 - The children's exit-survey answers are listed but not coded (already in `analysis/docs/TODO.md`).
@@ -80,13 +80,13 @@ Decided 2026-10-19:
 
 - **Split half:** refit all 16 goal C models (2 RT scales × 2³ predictor scales) within each age half, split at 126 months (F6): 76 younger and 91 older children. That's 32 fits, each with PSIS-LOO, compared within each half. All 16 because the question is whether the best functional form differs by age, which needs the whole grid in each half. Predictors keep their full-data z-scoring, so slopes are on the same scale in both halves and in goal C.
 - **Age interaction:** the best goal C model by LOO (lognormal; surprisal, Zipf frequency, length; `c_rt-log_pred-log_freq-log_len-linear`), plus age in years, centered on the mean age of the children (D12), interacting with each predictor: `rt ~ (surprisal + frequency + length) * age + (1 + surprisal + frequency + length | child)`. Age varies only between children, so there is no by-child age slope. The model with log length was within 1 SE of it (ELPD −13.1 ± 12.6), so "best" here is the top-ranked model, not a clear winner.
-- Code: `fit_prereg_models.R` (`list-d`; fits in `analysis/models/goal_d/`), submitted with `bash analysis/cluster/submit_all.sh d`.
+- Code: `fit_prereg_models.R` (`list-d`; fits in `analysis/models/model_results/goal_d/`), submitted with `bash analysis/cluster/submit_all.sh d`.
 
 ## Infrastructure
 
 - brms, cmdstanr (CmdStan 2.38.0), and loo are installed locally, and the machine has 16 cores. Whether the fits are fast enough locally is unknown until one runs (D13).
 - Proposed structure, which keeps the report from refitting anything:
-  - `analysis/fit_prereg_models.R` fits each model once and saves it with brms `file =` to `analysis/models/<name>.rds`. It reads the same analysis sample as the report. To avoid two copies of the exclusion code drifting apart, the sample is written out once (`data_clean/analysis_sessions.csv`) by the report or a small script.
+  - `analysis/models/fit_prereg_models.R` fits each model once and saves it with brms `file =` to `analysis/models/model_results/<name>.rds`. It reads the same analysis sample as the report. To avoid two copies of the exclusion code drifting apart, the sample is written out once (`analysis/models/data_for_models/analysis_sessions.csv`) by the report or a small script.
   - `analysis/prereg_analyses.Rmd` only reads the saved fits and reports them. It stops if a fit is missing or was fit to a different sample, by checking a hash of the data stored alongside the fit.
   - Before the full runs, a test fit on about 20 children to check timing and convergence.
 
@@ -137,7 +137,7 @@ yes, center age. for split half -- 10.5 is good.
 
 - **D13.** Fit locally, or on Sherlock if the test fit is slow?
 we use engaging now b/c at MIT -- text run on local, and if it's slow, use engaging. 
-- **D14.** OK to add `data_clean/analysis_sessions.csv` as the single source of truth for the sample?
+- **D14.** OK to add `analysis/models/data_for_models/analysis_sessions.csv` as the single source of truth for the sample?
 yes, write a "for models" data csv. 
 
 ## Follow-up questions (round 2, 2026-10-15)
@@ -145,7 +145,7 @@ yes, write a "for models" data csv.
 These follow up on the answers above. The facts behind them come from:
 - the Boyce & Levy (2023) NS-Maze paper PDF in Zotero (the NS-Maze analysis code isn't on this machine);
 - the code in `~/Research/refbank-dataset-paper`;
-- the kids' RTs in `data_clean/maze.csv`.
+- the kids' RTs in `data/expt1/maze.csv`.
 
 **F1 (follows D1). RT cutoffs, and words after a mistake.**
 - NS-Maze (paper, section 3.6.2) dropped:
@@ -213,8 +213,8 @@ yes
 good
 
 **F7 (follows D14).** Proposed:
-- Write `data_clean/model_data.csv`, containing exactly the rows the models use, with predictors on both scales.
-- Move the exclusion rules out of `study1_analysis.Rmd` into `analysis/exclusions.R`. The report and the CSV script would both use it, so there's one copy of the rules.
+- Write `analysis/models/data_for_models/model_data.csv`, containing exactly the rows the models use, with predictors on both scales.
+- Move the exclusion rules out of `study1_analysis.Rmd` into `analysis/data_prep/exclusions.R`. The report and the CSV script would both use it, so there's one copy of the rules.
 
 OK?
 good
@@ -224,11 +224,11 @@ see paper-b for something that used engaging -- feel free to update the skill to
 ## Progress
 
 - 2026-10-15: step 1 done.
-  - The exclusion rules are in `analysis/exclusions.R`, used by both `study1_analysis.Rmd` and `analysis/make_model_data.R`. The report re-rendered with the same tables, text, and figures as before.
-  - `data_clean/model_data.csv` has 85,763 words from 167 sessions (91 older, 76 younger children).
+  - The exclusion rules are in `analysis/data_prep/exclusions.R`, used by both `study1_analysis.Rmd` and `analysis/models/make_model_data.R`. The report re-rendered with the same tables, text, and figures as before.
+  - `analysis/models/data_for_models/model_data.csv` has 85,763 words from 167 sessions (91 older, 76 younger children).
   - The report now also counts completion per child.
-  - `analysis/fit_prereg_models.R` is written.
-- 2026-10-15: test fit done (`Rscript analysis/fit_prereg_models.R test`; 20 random children, 10,048 words; 4 chains × 2000 iterations, 4 threads per chain, locally). The first attempt died without output and was rerun.
+  - `analysis/models/fit_prereg_models.R` is written.
+- 2026-10-15: test fit done (`Rscript analysis/models/fit_prereg_models.R test`; 20 random children, 10,048 words; 4 chains × 2000 iterations, 4 threads per chain, locally). The first attempt died without output and was rerun.
 
   | model | time | max R-hat | divergences |
   |---|---|---|---|
@@ -239,24 +239,24 @@ see paper-b for something that used engaging -- feel free to update the skill to
   - PSIS-LOO on the log-RT goal-C model: 0.4 min, all Pareto k < 0.7. Its log-likelihood matrix is 0.32 GB, extrapolating to about 2.7 GB on the full data. This machine has 13 GB RAM (about 6 GB free), so full-data LOO may be tight.
   - Extrapolating linearly in the number of words (×8.5): goal B about 2 h, each goal-C model about 45 min, so the 16 goal-C models about 12 h. This is a rough guess; more children also means more random effects.
   - All 17 full fits (goal B and the 16 goal-C models) go to Engaging instead, so they run in parallel and full-data LOO has enough memory. The local goal-B fit was stopped.
-  - Each model is one SLURM job: `analysis/cluster/submit_all.sh` submits `analysis/cluster/fit_model.slurm` once per name from `Rscript analysis/fit_prereg_models.R list`. A job has 16 CPUs and 32 GB, and a 24 h limit.
+  - Each model is one SLURM job: `analysis/cluster/submit_all.sh` submits `analysis/cluster/fit_model.slurm` once per name from `Rscript analysis/models/fit_prereg_models.R list`. A job has 16 CPUs and 32 GB, and a 24 h limit.
   - Each goal-C job also computes PSIS-LOO on the full data and saves it in the fit's .rds (`fit$criteria$loo`). Checked locally on a test fit: it is saved, and isn't recomputed on a rerun.
 - 2026-10-16: first full fits on Engaging (2000 iterations, 1000 warmup, as in Haller et al.).
   - 4 of 17 jobs failed at compilation. All jobs built CmdStan's `main_threads.o` at once, and some linked a half-written copy. Resubmitted, and all 17 finished (20–63 min each).
   - None converged well enough: max R-hat 1.016–1.070, min bulk ESS 56–118, min tail ESS 42–394. No divergences, and no Pareto k > 0.7 in any goal-C LOO. The worst parameter is usually `b_Intercept` (sometimes `sd_child__Intercept`), mixing slowly against the 167 child intercepts.
-  - **Deviation:** refitting all 17 with 8000 iterations including 4000 warmup (4× Haller et al.'s). Job memory raised to 64 GB for the larger LOO matrix (about 11 GB). The old fits are in `analysis/models/full_2000iter/`.
+  - **Deviation:** refitting all 17 with 8000 iterations including 4000 warmup (4× Haller et al.'s). Job memory raised to 64 GB for the larger LOO matrix (about 11 GB). The old fits are in `analysis/models/model_results/full_2000iter/`.
   - Preliminary goal-C ELPDs from the old fits (not to be relied on): log RT beats linear RT by about 23,600 in every pairing, and surprisal beats probability by about 550 among log-RT models. The lognormal models' ELPD is on the ms scale, so it is directly comparable with the Gaussian models' (no Jacobian needed; D7).
 - 2026-10-16: refits on Engaging (8000 iterations, 4000 warmup, 64 GB).
   - Sampling finished for all 17 (50–210 min each), and every fit is saved. Max R-hat 1.006–1.037 (9 of 17 above 1.01; worst `c_rt-log_pred-log_freq-log_len-log` at 1.037). One model (`c_rt-linear_pred-linear_freq-linear_len-log`) had 2 divergent transitions; the rest had none. `b_Intercept` bulk ESS is still the lowest (e.g. 284 in `c_rt-linear_pred-log_freq-linear_len-linear`, 574 in `b_two_task`).
   - 14 of the 16 goal-C jobs were killed for running out of memory during PSIS-LOO, after their fits were saved. Only `c_rt-linear_pred-linear_freq-log_len-log` and `c_rt-linear_pred-log_freq-linear_len-linear` have LOO (both 0 Pareto k > 0.7), and both peaked at about 64 GB.
 - 2026-10-19: decided this convergence (max R-hat ≤ 1.037) is good enough; no further refitting. Job memory raised to 128 GB and all 17 jobs resubmitted so the 14 missing LOOs get computed. The saved fits load without resampling, and fits that already have LOO skip it.
   - Engaging's monthly maintenance (2026-10-20 00:00–21:00) blocked the 24 h jobs from starting, so their time limit was lowered to 4 h with `scontrol update` (jobs 26368696–26368716). `fit_model.slurm` still asks for 24 h, which a fresh fit needs.
-  - All 17 jobs finished (8–19 min per LOO, peak memory about 76 GB, one at 87 GB). All 16 goal-C fits now have LOO, with no Pareto k > 0.7. The fits were copied to `analysis/models/full/` locally.
-  - Report: `analysis/summarise_prereg_fits.R` summarises each fit once into `analysis/models/full_summaries/` (about 1 min per fit), and `analysis/prereg_models.Rmd` renders from the summaries (about 20 s). It describes the models and shows the convergence, goal-B reliabilities, goal-C slopes, binned posterior predictions against the observed means, simulated RT distributions, and LOO comparisons.
+  - All 17 jobs finished (8–19 min per LOO, peak memory about 76 GB, one at 87 GB). All 16 goal-C fits now have LOO, with no Pareto k > 0.7. The fits were copied to `analysis/models/model_results/full/` locally.
+  - Report: `analysis/models/summarise_prereg_fits.R` summarises each fit once into `analysis/models/model_results/full_summaries/` (about 1 min per fit), and `analysis/reports/prereg_models.Rmd` renders from the summaries (about 20 s). It describes the models and shows the convergence, goal-B reliabilities, goal-C slopes, binned posterior predictions against the observed means, simulated RT distributions, and LOO comparisons.
 - 2026-10-19: goal D code (see goal D above). Local test on the 20 test children: the younger-half best model sampled in 5.3 min (max R-hat 1.001, no divergences) and was fit to exactly the younger half's rows; its LOO was killed for memory locally (about 4 GB free), so LOO is left to the cluster, where the same `add_loo()` ran for goal C. The age model sampled in 13 min (max R-hat 1.002, no divergences).
   - Submitted the 33 goal D jobs on Engaging (`submit_all.sh d`; jobs 26420019–26420107), with the same 8000 iterations / 4000 warmup and 128 GB. Monthly maintenance (2026-10-20 00:00–21:00) blocked 24 h jobs from starting, so the 32 half-data jobs' time limit was lowered to 4 h with `scontrol update`; 11 started that evening. The full-data age model (`d_age_interaction`) kept 24 h and waits for maintenance to end. A half job that hits 4 h is killed with nothing saved and has to be resubmitted.
-  - Next: `rsync -av engaging:kid-maze-passages/analysis/models/goal_d/ analysis/models/goal_d/`, then `Rscript analysis/summarise_prereg_fits.R d` and render `analysis/prereg_goal_d.Rmd`.
-- 2026-10-19 (evening): all 32 half-data jobs completed (`sacct` COMPLETED; 37–50 min each, under the 4 h limit). Max R-hat 1.003–1.032, no divergences, no Pareto k > 0.7 (max 0.32). Copied back to `analysis/models/goal_d/` and summarised into `analysis/models/goal_d_summaries/` with `summarise_prereg_fits.R`'s functions (its `d` mode needs all 33 fits, so it was run through a one-off driver; the summaries have the same provenance, so `summarise_prereg_fits.R d` skips them later). All 32 passed `check_fit` (settings, rows = that half's rows, LOO present).
+  - Next: `rsync -av engaging:kid-maze-passages/analysis/models/model_results/goal_d/ analysis/models/model_results/goal_d/`, then `Rscript analysis/models/summarise_prereg_fits.R d` and render `analysis/reports/prereg_goal_d.Rmd`.
+- 2026-10-19 (evening): all 32 half-data jobs completed (`sacct` COMPLETED; 37–50 min each, under the 4 h limit). Max R-hat 1.003–1.032, no divergences, no Pareto k > 0.7 (max 0.32). Copied back to `analysis/models/model_results/goal_d/` and summarised into `analysis/models/model_results/goal_d_summaries/` with `summarise_prereg_fits.R`'s functions (its `d` mode needs all 33 fits, so it was run through a one-off driver; the summaries have the same provenance, so `summarise_prereg_fits.R d` skips them later). All 32 passed `check_fit` (settings, rows = that half's rows, LOO present).
   - Preliminary split-half results (from the summaries, not yet in the rendered report):
     - The best model is the same in both halves, and the same as on all the data: lognormal; surprisal, Zipf frequency, length (`c_rt-log_pred-log_freq-log_len-linear`).
     - Log length is close behind in both halves: ELPD −1.9 ± 7.9 (younger), −11.5 ± 10.0 (older).
